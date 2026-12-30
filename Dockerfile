@@ -1,8 +1,10 @@
-FROM  + mcr + about:sanitized AS base
+ARG REG=mcr
+ARG DOM=microsoft.com
+FROM ${REG}.${DOM}/dotnet/aspnet:8.0 AS base
 WORKDIR /app
 EXPOSE 8080
 
-FROM  + mcr + about:sanitized AS build
+FROM ${REG}.${DOM}/dotnet/sdk:8.0 AS build
 ARG BUILD_CONFIGURATION=Release
 WORKDIR /src
 COPY ["RelchecDesk-SaaS/RelchecDesk-SaaS.csproj", "RelchecDesk-SaaS/"]
