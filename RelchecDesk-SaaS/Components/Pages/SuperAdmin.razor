@@ -1,0 +1,1499 @@
+﻿@page "/superadmin"
+@using RelchecDesk_SaaS.Models
+@using RelchecDesk_SaaS.Services
+@using Newtonsoft.Json
+@using Newtonsoft.Json.Linq
+@inject FirebaseService FirebaseService
+@inject TenantSessionService TenantSession
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+@rendermode InteractiveServer
+
+<PageTitle>Relchec SaaS - Panel de Superadministrador</PageTitle>
+
+<div class="view-container">
+    @if (!verGestionDispositivos)
+    {
+        <!-- VISTA 1: DIRECTORIO DE EMPRESAS -->
+        <div class="governance-header-card mb-4">
+            <div class="d-flex justify-content-between align-items-center flex-wrap gap-3">
+                <div>
+                    <h4 class="fw-bold text-dark mb-0">PANEL DE CONTROL SUPERADMIN</h4>
+                    <p class="text-muted small mb-0">Administración y control directo del directorio de empresas en Firebase.</p>
+                </div>
+                <div class="d-flex align-items-center gap-2">
+                    <button class="btn-saas-secondary" @onclick="AbrirModalCredenciales">
+                        🔑 Cambiar Credenciales
+                    </button>
+                    <button class="btn-saas-primary" @onclick="AbrirModalNuevo">
+                        + Nueva Empresa
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <div class="custom-card shadow-sm border-0 rounded-4 overflow-hidden">
+            <div class="table-responsive">
+                <table class="table-custom align-middle mb-0">
+                    <thead>
+                        <tr>
+                            <th class="ps-4">TENANT ID (ALIAS)</th>
+                            <th>NOMBRE DE LA EMPRESA</th>
+                            <th>CÓDIGO DE ACTIVACIÓN</th>
+                            <th>FECHA CREACIÓN</th>
+                            <th>FECHA FIN LICENCIA</th>
+                            <th>ESTADO</th>
+                            <th class="text-end pe-4">ACCIONES</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @if (cargandoEmpresas)
+                        {
+                            <tr>
+                                <td colspan="7" class="text-center py-5">
+                                    <span class="spinner-border spinner-border-sm text-primary me-2" role="status"></span>
+                                    <span class="text-muted">Cargando directorio desde Firebase...</span>
+                                </td>
+                            </tr>
+                        }
+                        else if (directorioEmpresas != null && directorioEmpresas.Count > 0)
+                        {
+                            @foreach (var empresa in directorioEmpresas)
+                            {
+                                bool licenciaVencida = false;
+                                if (DateTime.TryParse(empresa.Value.FechaFinLicencia, out var dtFin))
+                                {
+                                    licenciaVencida = dtFin.Date < DateTime.Today;
+                                }
+
+                                <tr style="@(licenciaVencida ? "background-color: #FEF2F2 !important;" : "")">
+                                    <td class="ps-4 font-monospace fw-bold text-primary">
+                                        @empresa.Key
+                                    </td>
+                                    <td>
+                                        <span class="fw-bold text-dark fs-6">@(string.IsNullOrEmpty(empresa.Value.Nombre) ? "--" : empresa.Value.Nombre)</span>
+                                    </td>
+                                    <td>
+                                        <span class="badge bg-light text-dark border font-monospace px-2 py-1" style="font-size: 0.8rem;">
+                                            @empresa.Value.CodigoActivacion
+                                        </span>
+                                    </td>
+                                    <td>
+                                        <span class="font-monospace text-muted" style="font-size: 0.80rem;">
+                                            @(string.IsNullOrEmpty(empresa.Value.FechaCreacion) ? "--" : empresa.Value.FechaCreacion)
+                                        </span>
+                                    </td>
+                                    <td>
+                                        <span style="font-family: monospace; font-size: 0.80rem; font-weight: 700; padding: 4px 8px; border-radius: 6px; display: inline-block; @(licenciaVencida ? "background-color: #FEE2E2; color: #991B1B; border: 1px solid #FCA5A5;" : "color: #059669;")">
+                                            @(string.IsNullOrEmpty(empresa.Value.FechaFinLicencia) ? "--" : empresa.Value.FechaFinLicencia)
+                                            @if (licenciaVencida)
+                                            {
+                                                <span style="font-size: 0.68rem; margin-left: 4px; font-weight: 800;">(VENCIDA)</span>
+                                            }
+                                        </span>
+                                    </td>
+                                    <td>
+                                        @if (empresa.Value.Activa && !licenciaVencida)
+                                        {
+                                            <span class="badge-status badge-active">● Activa</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="badge-status badge-inactive">● Inactiva</span>
+                                        }
+                                    </td>
+                                    <td class="text-end pe-4">
+                                        <div class="d-flex justify-content-end gap-2">
+                                            <button class="btn-action btn-backup" title="Descargar Respaldo ZIP (CSV y Fotos)" @onclick="() => DescargarRespaldoZip(empresa.Key)">
+                                                📥
+                                            </button>
+                                            <button class="btn-action btn-devices" title="Gestionar Dispositivos" @onclick="() => VerDispositivosEmpresa(empresa.Key)">
+                                                📱
+                                            </button>
+                                            <button class="btn-action btn-edit" title="Editar Empresa" @onclick="() => AbrirModalEditar(empresa.Key, empresa.Value)">
+                                                ✎
+                                            </button>
+                                            <button class="btn-action btn-suspend" title="Cambiar Estado" @onclick="() => AlternarEstadoDirecto(empresa.Key, empresa.Value)">
+                                                ⊘
+                                            </button>
+                                            <button class="btn-action btn-delete" title="Eliminar Empresa" @onclick="() => AbrirModalEliminar(empresa.Key)">
+                                                🗑
+                                            </button>
+                                        </div>
+                                    </td>
+                                </tr>
+                            }
+                        }
+                        else
+                        {
+                            <tr>
+                                <td colspan="7" class="text-center py-5 text-muted">No se encontraron empresas registradas en el directorio.</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    }
+    else
+    {
+        <!-- VISTA 2: GESTIÓN DE DISPOSITIVOS -->
+        <div class="governance-header-card mb-4">
+            <div class="d-flex justify-content-between align-items-center flex-wrap gap-3">
+                <div>
+                    <h4 class="fw-bold text-dark mb-0">DISPOSITIVOS DE: <span class="text-primary font-monospace">@tenantSeleccionadoDispositivos</span></h4>
+                    <p class="text-muted small mb-0">Configuración técnica de nodos /devices según la estructura real de Firebase.</p>
+                </div>
+                <div>
+                    <button class="btn-saas-secondary" @onclick="VolverAlDirectorio">
+                        ← Regresar a Empresas
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <div class="custom-card shadow-sm border-0 rounded-4 overflow-hidden">
+            <div class="table-responsive">
+                <table class="table-custom align-middle mb-0">
+                    <thead>
+                        <tr>
+                            <th class="ps-4">DEVICE ID / IMEI</th>
+                            <th>ALIAS</th>
+                            <th>AUTORIZADO</th>
+                            <th>MARCA / MODELO</th>
+                            <th>INSTALACIÓN</th>
+                            <th>FIN LICENCIA</th>
+                            <th>COLECCIONES OPERATIVAS</th>
+                            <th class="text-end pe-4">ACCIONES REMOTAS / CONFIG</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @if (cargandoDispositivos)
+                        {
+                            <tr>
+                                <td colspan="8" class="text-center py-5">
+                                    <span class="spinner-border spinner-border-sm text-primary me-2" role="status"></span>
+                                    <span class="text-muted">Cargando datos de terminales...</span>
+                                </td>
+                            </tr>
+                        }
+                        else if (listaDispositivos != null && listaDispositivos.Count > 0)
+                        {
+                            @foreach (var dev in listaDispositivos)
+                            {
+                                bool devLicenciaVencida = false;
+                                if (DateTime.TryParse(dev.FechaFinLicencia, out var dtDevFin))
+                                {
+                                    devLicenciaVencida = dtDevFin.Date < DateTime.Today;
+                                }
+
+                                <tr style="@(devLicenciaVencida ? "background-color: #FEF2F2 !important;" : "")">
+                                    <td class="ps-4 font-monospace fw-bold text-dark">
+                                        @dev.DeviceId
+                                    </td>
+                                    <td>
+                                        <span class="fw-semibold text-secondary">@(string.IsNullOrEmpty(dev.Alias) ? "--" : dev.Alias)</span>
+                                    </td>
+                                    <td>
+                                        @if (dev.Autorizado && !devLicenciaVencida)
+                                        {
+                                            <span class="badge-status badge-active">● True</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="badge-status badge-inactive">● False</span>
+                                        }
+                                    </td>
+                                    <td>
+                                        <span class="font-monospace text-dark small">@dev.Marca @dev.Modelo</span>
+                                    </td>
+                                    <td>
+                                        <span class="font-monospace text-muted small">@(string.IsNullOrEmpty(dev.FechaInstalacion) ? "--" : dev.FechaInstalacion)</span>
+                                    </td>
+                                    <td>
+                                        <span style="font-family: monospace; font-size: 0.80rem; font-weight: 700; padding: 4px 8px; border-radius: 6px; display: inline-block; @(devLicenciaVencida ? "background-color: #FEE2E2; color: #991B1B; border: 1px solid #FCA5A5;" : "color: #059669;")">
+                                            @(string.IsNullOrEmpty(dev.FechaFinLicencia) ? "--" : dev.FechaFinLicencia)
+                                            @if (devLicenciaVencida)
+                                            {
+                                                <span style="font-size: 0.68rem; margin-left: 4px; font-weight: 800;">(VENCIDA)</span>
+                                            }
+                                        </span>
+                                    </td>
+                                    <td>
+                                        <div class="d-flex gap-2">
+                                            <button class="btn-ux-collection btn-checkins" @onclick="() => AbrirModalCheckins(dev)">
+                                                📊 checkin_records
+                                            </button>
+                                            <button class="btn-ux-collection btn-employees" @onclick="() => AbrirModalEmployees(dev)">
+                                                👥 employees
+                                            </button>
+                                        </div>
+                                    </td>
+                                    <td class="text-end pe-4">
+                                        <div class="d-flex justify-content-end gap-1 flex-wrap">
+                                            <!-- BOTONES DE COMANDOS REMOTOS -->
+                                            <button class="btn-action btn-sync-records" title="Sincronizar Registros (SYNC_RECORDS)" @onclick='() => EnviarComando(dev.DeviceId, "SYNC_RECORDS")'>
+                                                🔄
+                                            </button>
+                                            <button class="btn-action btn-sync-photos" title="Sincronizar Fotos (SYNC_PHOTOS)" @onclick='() => EnviarComando(dev.DeviceId, "SYNC_PHOTOS")'>
+                                                📸
+                                            </button>
+                                            <button class="btn-action btn-delete-data" title="Eliminar Registros y Fotos Locales (DELETE_ALL_DATA)" @onclick='() => EnviarComando(dev.DeviceId, "DELETE_ALL_DATA")'>
+                                                ⚡
+                                            </button>
+                                            <!-- BOTONES DE GESTIÓN LOCAL -->
+                                            <button class="btn-action btn-edit" title="Editar Campos" @onclick="() => AbrirModalEditarDispositivo(dev)">
+                                                ✎
+                                            </button>
+                                            <button class="btn-action btn-delete" title="Eliminar Dispositivo" @onclick="() => AbrirModalEliminarDispositivo(dev.DeviceId)">
+                                                🗑
+                                            </button>
+                                        </div>
+                                    </td>
+                                </tr>
+                            }
+                        }
+                        else
+                        {
+                            <tr>
+                                <td colspan="8" class="text-center py-5 text-muted">No hay dispositivos registrados para esta empresa.</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    }
+</div>
+
+<!-- MODAL NUEVA / EDITAR EMPRESA -->
+@if (mostrarModal)
+{
+    <div class="modal-backdrop-custom">
+        <div class="modal-card-container">
+            <div class="modal-card-content">
+                <div class="mb-3">
+                    <h5 class="fw-bold text-dark mb-1 fs-5">@(esEdicion ? "Editar Empresa" : "Registrar Nueva Empresa")</h5>
+                    <p class="text-muted small mb-0" style="font-size: 0.82rem;">Configuración directa en /companies_directory</p>
+                </div>
+
+                @if (!string.IsNullOrEmpty(modalErrorMessage))
+                {
+                    <div class="alert-modal-warning mb-3">
+                        @modalErrorMessage
+                    </div>
+                }
+
+                <div class="modal-body-content">
+                    <div class="mb-3">
+                        <label class="form-label-custom">TENANT ID (ALIAS EN FIREBASE) *</label>
+                        <div class="input-with-icon">
+                            <span class="input-icon-symbol">🏷️</span>
+                            <input type="text" class="form-control-custom font-monospace" @bind="modalTenantKey" disabled="@esEdicion" placeholder="Ej. brams" />
+                        </div>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label-custom">NOMBRE DE LA EMPRESA *</label>
+                        <div class="input-with-icon">
+                            <span class="input-icon-symbol">🏢</span>
+                            <input type="text" class="form-control-custom" @bind="modalEmpresa.Nombre" placeholder="Ej. Abarrotes Brams" />
+                        </div>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label-custom">CÓDIGO DE ACTIVACIÓN *</label>
+                        <div class="input-with-icon">
+                            <span class="input-icon-symbol">🔑</span>
+                            <input type="text" class="form-control-custom font-monospace" @bind="modalEmpresa.CodigoActivacion" placeholder="Ej. BRAMS2026" />
+                        </div>
+                    </div>
+
+                    <div class="row g-2 mb-3">
+                        <div class="col-md-6">
+                            <label class="form-label-custom">FECHA CREACIÓN</label>
+                            <div class="input-with-icon">
+                                <span class="input-icon-symbol">📅</span>
+                                <input type="date" class="form-control-custom" @bind="fechaCreacionDt" />
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label-custom">FECHA FIN LICENCIA</label>
+                            <div class="input-with-icon">
+                                <span class="input-icon-symbol">⏳</span>
+                                <input type="date" class="form-control-custom" @bind="fechaFinLicenciaDt" />
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="form-check mt-3 mb-4">
+                        <input class="form-check-input cursor-pointer" type="checkbox" id="checkModalActiva" @bind="modalEmpresa.Activa" />
+                        <label class="form-check-label fw-semibold small cursor-pointer text-dark ms-1" for="checkModalActiva">
+                            Empresa Activa (activa: true)
+                        </label>
+                    </div>
+                </div>
+
+                <div class="modal-footer-actions">
+                    <button class="btn-modal-cancel" @onclick="CerrarModal">Cancelar</button>
+                    <button class="btn-saas-primary" @onclick="GuardarModal">Guardar Empresa</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+<!-- MODAL CAMBIAR CREDENCIALES SUPERADMIN -->
+@if (mostrarModalCredenciales)
+{
+    <div class="modal-backdrop-custom">
+        <div class="modal-card-container">
+            <div class="modal-card-content">
+                <div class="mb-3">
+                    <h5 class="fw-bold text-dark mb-1 fs-5">Cambiar Credenciales Superadmin</h5>
+                    <p class="text-muted small mb-0" style="font-size: 0.82rem;">Actualización directa en /config</p>
+                </div>
+
+                @if (!string.IsNullOrEmpty(modalCredErrorMessage))
+                {
+                    <div class="alert-modal-warning mb-3">
+                        @modalCredErrorMessage
+                    </div>
+                }
+
+                <div class="modal-body-content">
+                    <div class="mb-3">
+                        <label class="form-label-custom">NUEVO USUARIO (superadmin_user_fordesk) *</label>
+                        <input type="text" class="form-control-custom font-monospace" @bind="nuevoAdminUser" placeholder="Ej. admin.master" />
+                    </div>
+
+                    <div class="mb-4">
+                        <label class="form-label-custom">NUEVA CONTRASEÑA (superadmin_password) *</label>
+                        <input type="text" class="form-control-custom font-monospace" @bind="nuevoAdminPass" placeholder="Ej. 197719" />
+                    </div>
+                </div>
+
+                <div class="modal-footer-actions">
+                    <button class="btn-modal-cancel" @onclick="CerrarModalCredenciales">Cancelar</button>
+                    <button class="btn-saas-primary" @onclick="GuardarCredencialesSuperAdmin">Actualizar Credenciales</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+<!-- MODAL ELIMINAR EMPRESA -->
+@if (mostrarModalEliminar)
+{
+    <div class="modal-backdrop-custom">
+        <div class="modal-card-container">
+            <div class="modal-card-content text-center">
+                <div class="mb-3">
+                    <h4 class="fw-bold text-dark mb-1">Confirmar Eliminación</h4>
+                    <p class="text-muted small mb-0">Esta acción no se puede deshacer</p>
+                </div>
+
+                <div class="modal-body-content py-2 mb-4">
+                    <div class="p-3 rounded-3 text-center alert-modal-danger" style="font-size: 0.9rem; font-weight: 500; line-height: 1.5;">
+                        ¿Estás seguro de eliminar la empresa <strong class="font-monospace">@tenantAEliminar</strong>? Se eliminarán sus registros y dispositivos.
+                    </div>
+                </div>
+
+                <div class="modal-footer-actions-split">
+                    <button class="btn-modal-cancel w-50" @onclick="CerrarModalEliminar">Cancelar</button>
+                    <button class="btn-saas-danger w-50" @onclick="EjecutarEliminacion">Sí, Eliminar</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+<!-- MODAL EDITAR CAMPOS DISPOSITIVO -->
+@if (mostrarModalDispositivo)
+{
+    <div class="modal-backdrop-custom">
+        <div class="modal-card-container" style="max-width: 480px;">
+            <div class="modal-card-content">
+                <div class="mb-3">
+                    <h5 class="fw-bold text-dark mb-1 fs-5">Editar Propiedades del Dispositivo</h5>
+                    <p class="text-muted small mb-0">Atributos directos del nodo en Firebase</p>
+                </div>
+
+                <div class="modal-body-content">
+                    <div class="mb-3">
+                        <label class="form-label-custom">DEVICE ID / IMEI</label>
+                        <input type="text" class="form-control-custom font-monospace" @bind="dispEnEdicion.DeviceId" disabled />
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label-custom">ALIAS (alias)</label>
+                        <input type="text" class="form-control-custom" @bind="dispEnEdicion.Alias" placeholder="Ej. Moto g" />
+                    </div>
+
+                    <div class="row g-2 mb-3">
+                        <div class="col-md-6">
+                            <label class="form-label-custom">MARCA (marca)</label>
+                            <input type="text" class="form-control-custom" @bind="dispEnEdicion.Marca" placeholder="Ej. motorola" />
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label-custom">MODELO (modelo)</label>
+                            <input type="text" class="form-control-custom" @bind="dispEnEdicion.Modelo" placeholder="Ej. moto g84 5G" />
+                        </div>
+                    </div>
+
+                    <div class="row g-2 mb-3">
+                        <div class="col-md-6">
+                            <label class="form-label-custom">FECHA INSTALACIÓN (fechainstalacion)</label>
+                            <input type="date" class="form-control-custom font-monospace" @bind="fechaInstalacionDt" />
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label-custom">FECHA FIN LICENCIA (fechafinlicencia)</label>
+                            <input type="date" class="form-control-custom font-monospace" @bind="fechaFinLicenciaDispDt" />
+                        </div>
+                    </div>
+
+                    <div class="form-check mt-3 mb-4">
+                        <input class="form-check-input cursor-pointer" type="checkbox" id="checkDevAutorizado" @bind="dispEnEdicion.Autorizado" />
+                        <label class="form-check-label fw-semibold small cursor-pointer text-dark ms-1" for="checkDevAutorizado">
+                            Dispositivo Autorizado (autorizado: true)
+                        </label>
+                    </div>
+                </div>
+
+                <div class="modal-footer-actions">
+                    <button class="btn-modal-cancel" @onclick="CerrarModalDispositivo">Cancelar</button>
+                    <button class="btn-saas-primary" @onclick="GuardarDispositivoCompleto">Guardar Cambios</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+<!-- MODAL HISTORIAL DE MARCAJES (checkin_records) -->
+@if (mostrarModalCheckins)
+{
+    <div class="modal-backdrop-custom">
+        <div class="modal-card-container" style="max-width: 1100px;">
+            <div class="modal-card-content p-4">
+                <div class="d-flex justify-content-between align-items-center mb-3">
+                    <div>
+                        <h5 class="fw-bold text-dark mb-0">Historial de Marcajes (<span class="text-primary font-monospace">checkin_records</span>)</h5>
+                        <p class="text-muted small mb-0">Dispositivo: @dispositivoActivoModal</p>
+                    </div>
+                    <button class="btn-saas-secondary py-1 px-3" @onclick="CerrarModalCheckins">✕ Cerrar</button>
+                </div>
+
+                <div class="table-responsive border rounded-3 overflow-hidden" style="max-height: 450px;">
+                    <table class="table-custom align-middle mb-0">
+                        <thead>
+                            <tr>
+                                <th class="ps-3">#</th>
+                                <th>FECHA</th>
+                                <th>EMPLEADO ID</th>
+                                <th>NOMBRE / PUESTO</th>
+                                <th>SUCURSAL</th>
+                                <th>JORNADA</th>
+                                <th>ENTRADA</th>
+                                <th>INICIO DESCANSO</th>
+                                <th>FIN DESCANSO</th>
+                                <th>SALIDA</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @if (listaMarcajesPlana != null && listaMarcajesPlana.Count > 0)
+                            {
+                                int idx = 1;
+                                @foreach (var m in listaMarcajesPlana)
+                                {
+                                    <tr>
+                                        <td class="ps-3 font-monospace text-muted">@(idx++)</td>
+                                        <td class="font-monospace fw-bold text-dark">@m.Fecha</td>
+                                        <td class="font-monospace text-primary">@m.EmpleadoId</td>
+                                        <td>
+                                            <div class="fw-bold text-dark">@m.Nombre</div>
+                                            <div class="text-muted small">@m.Puesto</div>
+                                        </td>
+                                        <td>@m.Sucursal</td>
+                                        <td>
+                                            <span class="badge-status badge-active">@m.TipoJornada</span>
+                                        </td>
+                                        <td class="font-monospace text-success fw-bold">@m.Entrada</td>
+                                        <td class="font-monospace text-muted">@m.InicioDescanso</td>
+                                        <td class="font-monospace text-muted">@m.FinDescanso</td>
+                                        <td class="font-monospace text-danger fw-bold">@m.Salida</td>
+                                    </tr>
+                                }
+                            }
+                            else
+                            {
+                                <tr>
+                                    <td colspan="10" class="text-center py-4 text-muted">No hay registros de asistencia en este dispositivo.</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+<!-- MODAL LISTA DE EMPLEADOS (employees) -->
+@if (mostrarModalEmployees)
+{
+    <div class="modal-backdrop-custom">
+        <div class="modal-card-container" style="max-width: 900px;">
+            <div class="modal-card-content p-4">
+                <div class="d-flex justify-content-between align-items-center mb-3">
+                    <div>
+                        <h5 class="fw-bold text-dark mb-0">Empleados Registrados (<span class="text-primary font-monospace">employees</span>)</h5>
+                        <p class="text-muted small mb-0">Terminal: @dispositivoActivoModal</p>
+                    </div>
+                    <button class="btn-saas-secondary py-1 px-3" @onclick="CerrarModalEmployees">✕ Cerrar</button>
+                </div>
+
+                <div class="table-responsive border rounded-3 overflow-hidden" style="max-height: 450px;">
+                    <table class="table-custom align-middle mb-0">
+                        <thead>
+                            <tr>
+                                <th class="ps-3">#</th>
+                                <th>ID EMPLEADO</th>
+                                <th>NOMBRE COMPLETO</th>
+                                <th>PUESTO</th>
+                                <th>SUCURSAL</th>
+                                <th>JORNADA</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @if (listaEmpleadosPlana != null && listaEmpleadosPlana.Count > 0)
+                            {
+                                int idx = 1;
+                                @foreach (var emp in listaEmpleadosPlana)
+                                {
+                                    <tr>
+                                        <td class="ps-3 font-monospace text-muted">@(idx++)</td>
+                                        <td class="font-monospace fw-bold text-primary">@emp.Id</td>
+                                        <td>
+                                            <span class="fw-bold text-dark">@emp.Nombre</span>
+                                        </td>
+                                        <td>@emp.Puesto</td>
+                                        <td>@emp.Sucursal</td>
+                                        <td>
+                                            <span class="badge-status badge-active">@emp.TipoJornada</span>
+                                        </td>
+                                    </tr>
+                                }
+                            }
+                            else
+                            {
+                                <tr>
+                                    <td colspan="6" class="text-center py-4 text-muted">No hay empleados registrados en este dispositivo.</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+<!-- MODAL ELIMINAR DISPOSITIVO -->
+@if (mostrarModalEliminarDispositivo)
+{
+    <div class="modal-backdrop-custom">
+        <div class="modal-card-container">
+            <div class="modal-card-content text-center">
+                <div class="mb-3">
+                    <h4 class="fw-bold text-dark mb-1">Eliminar Dispositivo</h4>
+                    <p class="text-muted small mb-0">Acción permanente</p>
+                </div>
+
+                <div class="modal-body-content py-2 mb-4">
+                    <div class="p-3 rounded-3 text-center alert-modal-danger" style="font-size: 0.9rem; font-weight: 500;">
+                        ¿Desea desvincular el dispositivo <strong class="font-monospace">@devIdAEliminar</strong>? Esto eliminará sus registros en Firebase y sus fotos almacenadas en Supabase Storage.
+                    </div>
+                </div>
+
+                <div class="modal-footer-actions-split">
+                    <button class="btn-modal-cancel w-50" @onclick="CerrarModalEliminarDispositivo">Cancelar</button>
+                    <button class="btn-saas-danger w-50" @onclick="EjecutarEliminacionDispositivo">Sí, Eliminar</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+<style>
+    .view-container {
+        padding: 0px;
+        position: relative;
+    }
+
+    .modal-backdrop-custom {
+        position: fixed;
+        top: 0;
+        left: 0;
+        width: 100vw;
+        height: 100vh;
+        background-color: rgba(30, 41, 59, 0.75);
+        backdrop-filter: blur(6px);
+        z-index: 99999;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+    }
+
+    .modal-card-container {
+        width: 100%;
+        max-width: 440px;
+        padding: 15px;
+    }
+
+    .modal-card-content {
+        background-color: #FFFFFF;
+        border-radius: 20px;
+        padding: 32px 28px 28px 28px;
+        box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.15);
+        border: 1px solid #F1F5F9;
+    }
+
+    .alert-modal-warning {
+        background: #FEF3C7;
+        color: #92400E;
+        padding: 10px 14px;
+        border-radius: 8px;
+        border: 1px solid #FDE68A;
+        font-size: 0.82rem;
+        font-weight: 500;
+        text-align: center;
+    }
+
+    .modal-footer-actions {
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        gap: 10px;
+        margin-top: 10px;
+    }
+
+    .modal-footer-actions-split {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 12px;
+        margin-top: 10px;
+        width: 100%;
+    }
+
+    .btn-modal-cancel {
+        background-color: #F1F5F9;
+        color: #475569;
+        border: none;
+        padding: 11px 22px;
+        border-radius: 50px;
+        font-weight: 600;
+        font-size: 0.9rem;
+        cursor: pointer;
+        transition: all 0.2s ease;
+    }
+
+        .btn-modal-cancel:hover {
+            background-color: #E2E8F0;
+            color: #1E293B;
+        }
+
+    .btn-saas-danger {
+        background-color: #DC2626;
+        color: #FFFFFF;
+        border: none;
+        padding: 11px 22px;
+        border-radius: 50px;
+        font-weight: 700;
+        font-size: 0.9rem;
+        box-shadow: 0 4px 12px rgba(220, 38, 38, 0.25);
+        transition: all 0.2s ease;
+        cursor: pointer;
+    }
+
+        .btn-saas-danger:hover {
+            background-color: #B91C1C;
+            color: #FFFFFF;
+            transform: translateY(-1px);
+        }
+
+    .alert-modal-danger {
+        background-color: #FEE2E2 !important;
+        color: #991B1B !important;
+        border: 1px solid #FCA5A5 !important;
+    }
+
+    .governance-header-card {
+        background: #FFFFFF;
+        border: 1px solid #E2E8F0;
+        border-radius: 16px;
+        padding: 20px 24px;
+        box-shadow: 0 1px 3px rgba(0,0,0,0.04);
+    }
+
+    .btn-saas-primary {
+        background-color: #0077B6;
+        color: #FFFFFF;
+        border: none;
+        padding: 11px 24px;
+        border-radius: 50px;
+        font-weight: 700;
+        font-size: 0.9rem;
+        box-shadow: 0 4px 12px rgba(0, 119, 182, 0.25);
+        transition: all 0.2s ease;
+        cursor: pointer;
+    }
+
+        .btn-saas-primary:hover {
+            background-color: #0284c7;
+            transform: translateY(-1px);
+            box-shadow: 0 6px 15px rgba(0, 119, 182, 0.35);
+            color: #FFFFFF;
+        }
+
+    .btn-saas-secondary {
+        background-color: #F1F5F9;
+        color: #475569;
+        border: none;
+        padding: 11px 20px;
+        border-radius: 50px;
+        font-weight: 600;
+        font-size: 0.9rem;
+        cursor: pointer;
+        transition: all 0.2s ease;
+    }
+
+        .btn-saas-secondary:hover {
+            background-color: #E2E8F0;
+            color: #1E293B;
+        }
+
+    .btn-action {
+        width: 36px;
+        height: 36px;
+        border-radius: 50%;
+        border: none;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 0.95rem;
+        cursor: pointer;
+        transition: all 0.2s ease;
+        box-shadow: 0 1px 3px rgba(0,0,0,0.08);
+    }
+
+    .btn-edit {
+        background-color: #E0F2FE;
+        color: #0284C7;
+    }
+
+        .btn-edit:hover {
+            background-color: #0284C7;
+            color: #FFFFFF;
+        }
+
+    .btn-devices {
+        background-color: #F3E8FF;
+        color: #9333EA;
+    }
+
+        .btn-devices:hover {
+            background-color: #9333EA;
+            color: #FFFFFF;
+        }
+
+    .btn-suspend {
+        background-color: #FEF3C7;
+        color: #D97706;
+    }
+
+        .btn-suspend:hover {
+            background-color: #D97706;
+            color: #FFFFFF;
+        }
+
+    .btn-delete {
+        background-color: #FEE2E2;
+        color: #DC2626;
+    }
+
+        .btn-delete:hover {
+            background-color: #DC2626;
+            color: #FFFFFF;
+        }
+
+    .btn-backup {
+        background-color: #ECFDF5;
+        color: #059669;
+    }
+
+        .btn-backup:hover {
+            background-color: #059669;
+            color: #FFFFFF;
+        }
+
+    .btn-sync-records {
+        background-color: #E0E7FF;
+        color: #3730A3;
+    }
+
+        .btn-sync-records:hover {
+            background-color: #3730A3;
+            color: #FFFFFF;
+        }
+
+    .btn-sync-photos {
+        background-color: #CCFBF1;
+        color: #0F766E;
+    }
+
+        .btn-sync-photos:hover {
+            background-color: #0F766E;
+            color: #FFFFFF;
+        }
+
+    .btn-delete-data {
+        background-color: #FFEDD5;
+        color: #C2410C;
+    }
+
+        .btn-delete-data:hover {
+            background-color: #C2410C;
+            color: #FFFFFF;
+        }
+
+    .btn-ux-collection {
+        border: none;
+        padding: 6px 14px;
+        border-radius: 50px;
+        font-weight: 600;
+        font-size: 0.78rem;
+        cursor: pointer;
+        transition: all 0.2s ease;
+        box-shadow: 0 1px 2px rgba(0,0,0,0.05);
+    }
+
+    .btn-checkins {
+        background-color: #E0F2FE;
+        color: #0369A1;
+    }
+
+        .btn-checkins:hover {
+            background-color: #0369A1;
+            color: #FFFFFF;
+        }
+
+    .btn-employees {
+        background-color: #F3E8FF;
+        color: #7E22CE;
+    }
+
+        .btn-employees:hover {
+            background-color: #7E22CE;
+            color: #FFFFFF;
+        }
+
+    .badge-status {
+        padding: 5px 12px;
+        border-radius: 50px;
+        font-size: 0.78rem;
+        font-weight: 700;
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+    }
+
+    .badge-active {
+        background-color: #DCFCE7;
+        color: #15803D;
+        border: 1px solid #BBF7D0;
+    }
+
+    .badge-inactive {
+        background-color: #FEF9C3;
+        color: #A16207;
+        border: 1px solid #FEF08A;
+    }
+
+    .custom-card {
+        background: #FFFFFF;
+        border: 1px solid #E2E8F0;
+    }
+
+    .table-custom {
+        width: 100%;
+        border-collapse: collapse;
+        text-align: left;
+        font-size: 0.88rem;
+    }
+
+        .table-custom th {
+            background: #F8FAFC;
+            color: #64748B;
+            font-weight: 600;
+            padding: 14px 16px;
+            border-bottom: 1px solid #E2E8F0;
+            font-size: 0.75rem;
+            letter-spacing: 0.5px;
+        }
+
+        .table-custom td {
+            padding: 16px;
+            border-bottom: 1px solid #F1F5F9;
+            color: #334155;
+            vertical-align: middle;
+        }
+
+        .table-custom tbody tr:hover {
+            background-color: #F8FAFC;
+        }
+
+    .form-label-custom {
+        display: block;
+        margin-bottom: 6px;
+        font-size: 0.70rem;
+        font-weight: 700;
+        color: #64748B;
+        letter-spacing: 0.5px;
+    }
+
+    .form-control-custom {
+        width: 100%;
+        padding: 10px 12px;
+        border: 1px solid #E2E8F0;
+        border-radius: 10px;
+        font-size: 0.88rem;
+        outline: none;
+        box-sizing: border-box;
+        transition: all 0.2s ease;
+        background-color: #F8FAFC;
+        color: #0F172A;
+    }
+
+        .form-control-custom:focus {
+            background-color: #FFFFFF;
+            border-color: #0284C7;
+            box-shadow: 0 0 0 3px rgba(2, 132, 199, 0.12);
+        }
+
+    .cursor-pointer {
+        cursor: pointer;
+    }
+</style>
+
+@code {
+    private bool cargandoEmpresas = false;
+    private Dictionary<string, EmpresaModel> directorioEmpresas = new();
+
+    private bool mostrarModal = false;
+    private bool esEdicion = false;
+    private string modalTenantKey = "";
+    private EmpresaModel modalEmpresa = new();
+    private DateTime fechaCreacionDt = DateTime.Now;
+    private DateTime fechaFinLicenciaDt = DateTime.Now.AddDays(30);
+    private string modalErrorMessage = "";
+
+    // MODAL CREDENCIALES SUPERADMIN
+    private bool mostrarModalCredenciales = false;
+    private string nuevoAdminUser = "";
+    private string nuevoAdminPass = "";
+    private string modalCredErrorMessage = "";
+
+    private bool mostrarModalEliminar = false;
+    private string tenantAEliminar = "";
+
+    // ESTADOS PARA GESTIÓN DE DISPOSITIVOS
+    private bool verGestionDispositivos = false;
+    private string tenantSeleccionadoDispositivos = "";
+    private bool cargandoDispositivos = false;
+    private List<DispositivoAdminModel> listaDispositivos = new();
+
+    private bool mostrarModalDispositivo = false;
+    private DispositivoAdminModel dispEnEdicion = new();
+    private DateTime fechaInstalacionDt = DateTime.Now;
+    private DateTime fechaFinLicenciaDispDt = DateTime.Now.AddDays(30);
+
+    // MODALES Y MODELOS
+    private bool mostrarModalCheckins = false;
+    private bool mostrarModalEmployees = false;
+    private string dispositivoActivoModal = "";
+    private List<MarcajePlanoModel> listaMarcajesPlana = new();
+    private List<EmpleadoPlanoModel> listaEmpleadosPlana = new();
+
+    private bool mostrarModalEliminarDispositivo = false;
+    private string devIdAEliminar = "";
+
+    public class DispositivoAdminModel
+    {
+        public string DeviceId { get; set; } = "";
+        public string Alias { get; set; } = "";
+        public bool Autorizado { get; set; }
+        public string FechaFinLicencia { get; set; } = "";
+        public string FechaInstalacion { get; set; } = "";
+        public string Marca { get; set; } = "";
+        public string Modelo { get; set; } = "";
+        public object CheckinRecords { get; set; }
+        public object Employees { get; set; }
+    }
+
+    public class MarcajePlanoModel
+    {
+        public string Fecha { get; set; } = "";
+        public string EmpleadoId { get; set; } = "";
+        public string Nombre { get; set; } = "";
+        public string Puesto { get; set; } = "";
+        public string Sucursal { get; set; } = "";
+        public string TipoJornada { get; set; } = "";
+        public string Entrada { get; set; } = "--:--:--";
+        public string Salida { get; set; } = "--:--:--";
+        public string InicioDescanso { get; set; } = "--:--:--";
+        public string FinDescanso { get; set; } = "--:--:--";
+    }
+
+    public class EmpleadoPlanoModel
+    {
+        public string Id { get; set; } = "";
+        public string Nombre { get; set; } = "";
+        public string Puesto { get; set; } = "";
+        public string Sucursal { get; set; } = "";
+        public string TipoJornada { get; set; } = "";
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        await CargarDirectorioEmpresas();
+    }
+
+    private async Task CargarDirectorioEmpresas()
+    {
+        cargandoEmpresas = true;
+        StateHasChanged();
+        try
+        {
+            directorioEmpresas = await FirebaseService.ObtenerDirectorioEmpresasAsync() ?? new();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error al obtener directorio: {ex.Message}");
+            directorioEmpresas = new();
+        }
+        finally
+        {
+            cargandoEmpresas = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task DescargarRespaldoZip(string tenantKey)
+    {
+        try
+        {
+            var zipBytes = await FirebaseService.GenerarRespaldoZipEmpresaAsync(tenantKey);
+            if (zipBytes != null && zipBytes.Length > 0)
+            {
+                string fileName = $"Respaldo_{tenantKey}_{DateTime.Now:yyyyMMdd_HHmmss}.zip";
+                await JS.InvokeVoidAsync("descargarArchivoDesdeBytes", fileName, "application/zip", zipBytes);
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error al descargar respaldo: {ex.Message}");
+        }
+    }
+
+    private async Task EnviarComando(string deviceId, string accion)
+    {
+        try
+        {
+            bool ok = await FirebaseService.EnviarComandoRemotoAsync(tenantSeleccionadoDispositivos, deviceId, accion);
+            if (ok)
+            {
+                await JS.InvokeVoidAsync("alert", $"Comando '{accion}' enviado exitosamente al dispositivo.");
+            }
+            else
+            {
+                await JS.InvokeVoidAsync("alert", "Error al enviar el comando remoto a Firebase.");
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Excepción al enviar comando: {ex.Message}");
+        }
+    }
+
+    private async Task AlternarEstadoDirecto(string tenantKey, EmpresaModel empresa)
+    {
+        empresa.Activa = !empresa.Activa;
+        bool ok = await FirebaseService.GuardarEmpresaAsync(tenantKey, empresa);
+        if (ok) await CargarDirectorioEmpresas();
+        StateHasChanged();
+    }
+
+    private void AbrirModalNuevo()
+    {
+        esEdicion = false;
+        modalTenantKey = "";
+        modalEmpresa = new EmpresaModel { Activa = true };
+        fechaCreacionDt = DateTime.Now;
+        fechaFinLicenciaDt = DateTime.Now.AddDays(30);
+        modalErrorMessage = "";
+        mostrarModal = true;
+    }
+
+    private void AbrirModalEditar(string tenantKey, EmpresaModel empresa)
+    {
+        esEdicion = true;
+        modalTenantKey = tenantKey;
+        modalEmpresa = new EmpresaModel
+        {
+            Activa = empresa.Activa,
+            CodigoActivacion = empresa.CodigoActivacion,
+            FechaCreacion = empresa.FechaCreacion,
+            FechaFinLicencia = empresa.FechaFinLicencia,
+            Nombre = empresa.Nombre
+        };
+        DateTime.TryParse(empresa.FechaCreacion, out fechaCreacionDt);
+        DateTime.TryParse(empresa.FechaFinLicencia, out fechaFinLicenciaDt);
+        modalErrorMessage = "";
+        mostrarModal = true;
+    }
+
+    private void CerrarModal()
+    {
+        mostrarModal = false;
+        modalErrorMessage = "";
+    }
+
+    private void AbrirModalCredenciales()
+    {
+        nuevoAdminUser = "";
+        nuevoAdminPass = "";
+        modalCredErrorMessage = "";
+        mostrarModalCredenciales = true;
+    }
+
+    private void CerrarModalCredenciales()
+    {
+        mostrarModalCredenciales = false;
+        modalCredErrorMessage = "";
+    }
+
+    private async Task GuardarCredencialesSuperAdmin()
+    {
+        modalCredErrorMessage = "";
+        if (string.IsNullOrWhiteSpace(nuevoAdminUser) || string.IsNullOrWhiteSpace(nuevoAdminPass))
+        {
+            modalCredErrorMessage = "Por favor, completa ambos campos obligatorios.";
+            StateHasChanged();
+            return;
+        }
+
+        bool ok = await FirebaseService.ActualizarCredencialesSuperAdminAsync(nuevoAdminUser.Trim(), nuevoAdminPass.Trim());
+        if (ok)
+        {
+            mostrarModalCredenciales = false;
+            await JS.InvokeVoidAsync("alert", "Credenciales de Superadmin actualizadas correctamente.");
+        }
+        else
+        {
+            modalCredErrorMessage = "Error al actualizar las credenciales en Firebase.";
+            StateHasChanged();
+        }
+    }
+
+    private async Task GuardarModal()
+    {
+        modalErrorMessage = "";
+        if (string.IsNullOrWhiteSpace(modalTenantKey) ||
+            string.IsNullOrWhiteSpace(modalEmpresa.Nombre) ||
+            string.IsNullOrWhiteSpace(modalEmpresa.CodigoActivacion))
+        {
+            modalErrorMessage = "Por favor, completa todos los campos obligatorios (*).";
+            StateHasChanged();
+            return;
+        }
+
+        modalEmpresa.FechaCreacion = fechaCreacionDt.ToString("yyyy-MM-dd");
+        modalEmpresa.FechaFinLicencia = fechaFinLicenciaDt.ToString("yyyy-MM-dd");
+
+        bool ok = await FirebaseService.GuardarEmpresaAsync(modalTenantKey.Trim().ToLower(), modalEmpresa);
+        if (ok)
+        {
+            mostrarModal = false;
+            await CargarDirectorioEmpresas();
+        }
+        else
+        {
+            modalErrorMessage = "Error al guardar la empresa en el servidor.";
+            StateHasChanged();
+        }
+    }
+
+    private void AbrirModalEliminar(string tenantKey)
+    {
+        tenantAEliminar = tenantKey;
+        mostrarModalEliminar = true;
+    }
+
+    private void CerrarModalEliminar()
+    {
+        mostrarModalEliminar = false;
+        tenantAEliminar = "";
+    }
+
+    private async Task EjecutarEliminacion()
+    {
+        if (!string.IsNullOrEmpty(tenantAEliminar))
+        {
+            bool ok = await FirebaseService.EliminarEmpresaAsync(tenantAEliminar);
+            if (ok)
+            {
+                CerrarModalEliminar();
+                await CargarDirectorioEmpresas();
+            }
+        }
+    }
+
+    private async Task VerDispositivosEmpresa(string tenantKey)
+    {
+        tenantSeleccionadoDispositivos = tenantKey;
+        verGestionDispositivos = true;
+        await CargarDispositivosDeEmpresa(tenantKey);
+    }
+
+    private void VolverAlDirectorio()
+    {
+        verGestionDispositivos = false;
+        tenantSeleccionadoDispositivos = "";
+        listaDispositivos.Clear();
+    }
+
+    private async Task CargarDispositivosDeEmpresa(string tenantKey)
+    {
+        cargandoDispositivos = true;
+        StateHasChanged();
+        listaDispositivos = new();
+
+        try
+        {
+            var devicesDict = await FirebaseService.ObtenerDispositivosDirectosAsync(tenantKey);
+            if (devicesDict != null)
+            {
+                foreach (var kvp in devicesDict)
+                {
+                    listaDispositivos.Add(new DispositivoAdminModel
+                    {
+                        DeviceId = kvp.Key,
+                        Alias = kvp.Value.Alias,
+                        Autorizado = kvp.Value.Autorizado,
+                        FechaFinLicencia = kvp.Value.FechaFinLicencia,
+                        FechaInstalacion = kvp.Value.FechaInstalacion,
+                        Marca = kvp.Value.Marca,
+                        Modelo = kvp.Value.Modelo,
+                        CheckinRecords = kvp.Value.CheckinRecords,
+                        Employees = kvp.Value.Employees
+                    });
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error al cargar dispositivos: {ex.Message}");
+        }
+        finally
+        {
+            cargandoDispositivos = false;
+            StateHasChanged();
+        }
+    }
+
+    private void AbrirModalEditarDispositivo(DispositivoAdminModel dev)
+    {
+        dispEnEdicion = new DispositivoAdminModel
+        {
+            DeviceId = dev.DeviceId,
+            Alias = dev.Alias,
+            Autorizado = dev.Autorizado,
+            FechaFinLicencia = dev.FechaFinLicencia,
+            FechaInstalacion = dev.FechaInstalacion,
+            Marca = dev.Marca,
+            Modelo = dev.Modelo
+        };
+
+        DateTime.TryParse(dev.FechaInstalacion, out fechaInstalacionDt);
+        DateTime.TryParse(dev.FechaFinLicencia, out fechaFinLicenciaDispDt);
+
+        mostrarModalDispositivo = true;
+    }
+
+    private void CerrarModalDispositivo()
+    {
+        mostrarModalDispositivo = false;
+    }
+
+    private async Task GuardarDispositivoCompleto()
+    {
+        dispEnEdicion.FechaInstalacion = fechaInstalacionDt.ToString("yyyy-MM-dd");
+        dispEnEdicion.FechaFinLicencia = fechaFinLicenciaDispDt.ToString("yyyy-MM-dd");
+
+        bool ok = await FirebaseService.ActualizarCamposDispositivoAsync(
+            tenantSeleccionadoDispositivos,
+            dispEnEdicion.DeviceId,
+            dispEnEdicion.Alias,
+            dispEnEdicion.Autorizado,
+            dispEnEdicion.FechaFinLicencia,
+            dispEnEdicion.FechaInstalacion,
+            dispEnEdicion.Marca,
+            dispEnEdicion.Modelo
+        );
+
+        if (ok)
+        {
+            mostrarModalDispositivo = false;
+            await CargarDispositivosDeEmpresa(tenantSeleccionadoDispositivos);
+        }
+    }
+
+    private void AbrirModalCheckins(DispositivoAdminModel dev)
+    {
+        dispositivoActivoModal = string.IsNullOrEmpty(dev.Alias) ? dev.DeviceId : dev.Alias;
+        listaMarcajesPlana = new();
+
+        try
+        {
+            if (dev.CheckinRecords != null)
+            {
+                var jObj = JObject.FromObject(dev.CheckinRecords);
+                foreach (var empProp in jObj.Properties())
+                {
+                    string empleadoId = empProp.Name;
+                    var fechasObj = empProp.Value as JObject;
+                    if (fechasObj != null)
+                    {
+                        foreach (var fechaProp in fechasObj.Properties())
+                        {
+                            string fecha = fechaProp.Name;
+                            var datos = fechaProp.Value as JObject;
+                            if (datos != null)
+                            {
+                                listaMarcajesPlana.Add(new MarcajePlanoModel
+                                {
+                                    Fecha = fecha,
+                                    EmpleadoId = empleadoId,
+                                    Nombre = datos["nombre"]?.ToString() ?? "--",
+                                    Puesto = datos["puesto"]?.ToString() ?? "--",
+                                    Sucursal = datos["sucursal"]?.ToString() ?? "--",
+                                    TipoJornada = datos["TipoJornada"]?.ToString() ?? datos["tipoJornada"]?.ToString() ?? "Completa",
+                                    Entrada = datos["entrada"]?.ToString() ?? "--:--:--",
+                                    Salida = datos["salida"]?.ToString() ?? "--:--:--",
+                                    InicioDescanso = datos["inicioDescanso"]?.ToString() ?? "--:--:--",
+                                    FinDescanso = datos["finDescanso"]?.ToString() ?? "--:--:--"
+                                });
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error al mapear checkin_records: {ex.Message}");
+        }
+
+        mostrarModalCheckins = true;
+    }
+
+    private void CerrarModalCheckins()
+    {
+        mostrarModalCheckins = false;
+    }
+
+    private void AbrirModalEmployees(DispositivoAdminModel dev)
+    {
+        dispositivoActivoModal = string.IsNullOrEmpty(dev.Alias) ? dev.DeviceId : dev.Alias;
+        listaEmpleadosPlana = new();
+
+        try
+        {
+            if (dev.Employees != null)
+            {
+                var jObj = JObject.FromObject(dev.Employees);
+                foreach (var empProp in jObj.Properties())
+                {
+                    string empId = empProp.Name;
+                    var datos = empProp.Value as JObject;
+                    if (datos != null)
+                    {
+                        listaEmpleadosPlana.Add(new EmpleadoPlanoModel
+                        {
+                            Id = empId,
+                            Nombre = datos["nombre"]?.ToString() ?? datos["Nombre"]?.ToString() ?? "--",
+                            Puesto = datos["puesto"]?.ToString() ?? datos["Puesto"]?.ToString() ?? "--",
+                            Sucursal = datos["sucursal"]?.ToString() ?? datos["Sucursal"]?.ToString() ?? "--",
+                            TipoJornada = datos["tipoJornada"]?.ToString() ?? datos["TipoJornada"]?.ToString() ?? "Completa"
+                        });
+                    }
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error al mapear employees: {ex.Message}");
+        }
+
+        mostrarModalEmployees = true;
+    }
+
+    private void CerrarModalEmployees()
+    {
+        mostrarModalEmployees = false;
+    }
+
+    private void AbrirModalEliminarDispositivo(string deviceId)
+    {
+        devIdAEliminar = deviceId;
+        mostrarModalEliminarDispositivo = true;
+    }
+
+    private void CerrarModalEliminarDispositivo()
+    {
+        mostrarModalEliminarDispositivo = false;
+        devIdAEliminar = "";
+    }
+
+    private async Task EjecutarEliminacionDispositivo()
+    {
+        if (!string.IsNullOrEmpty(devIdAEliminar))
+        {
+            bool ok = await FirebaseService.EliminarDispositivoEmpresaAsync(tenantSeleccionadoDispositivos, devIdAEliminar);
+            if (ok)
+            {
+                CerrarModalEliminarDispositivo();
+                await CargarDispositivosDeEmpresa(tenantSeleccionadoDispositivos);
+            }
+        }
+    }
+
+    private void CerrarSesionSuper()
+    {
+        TenantSession.CerrarSesion();
+        Navigation.NavigateTo("/", forceLoad: true);
+    }
+}
+
+<script>
+    window.descargarArchivoDesdeBytes = function (filename, contentType, byteArray) {
+        const blob = new Blob([new Uint8Array(byteArray)], { type: contentType });
+        const url = URL.createObjectURL(blob);
+        const anchorElement = document.createElement('a');
+        anchorElement.href = url;
+        anchorElement.download = filename;
+        anchorElement.click();
+        URL.revokeObjectURL(url);
+    }
+</script>

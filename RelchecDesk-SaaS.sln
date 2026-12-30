@@ -1,0 +1,31 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.14.37516.0
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "RelchecDesk-SaaS", "RelchecDesk-SaaS\RelchecDesk-SaaS.csproj", "{51953B74-B6ED-4035-B998-4911C51026F7}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "RelchecDesk-SaaS.Client", "RelchecDesk-SaaS.Client\RelchecDesk-SaaS.Client.csproj", "{AD6FA3FC-323C-4657-91FA-7ED96BDBD607}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{51953B74-B6ED-4035-B998-4911C51026F7}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{51953B74-B6ED-4035-B998-4911C51026F7}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{51953B74-B6ED-4035-B998-4911C51026F7}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{51953B74-B6ED-4035-B998-4911C51026F7}.Release|Any CPU.Build.0 = Release|Any CPU
+		{AD6FA3FC-323C-4657-91FA-7ED96BDBD607}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{AD6FA3FC-323C-4657-91FA-7ED96BDBD607}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{AD6FA3FC-323C-4657-91FA-7ED96BDBD607}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{AD6FA3FC-323C-4657-91FA-7ED96BDBD607}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(ExtensibilityGlobals) = postSolution
+		SolutionGuid = {B5B065BB-2C2A-487E-B2F6-DB56F46833FE}
+	EndGlobalSection
+EndGlobal

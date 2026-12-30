@@ -1,0 +1,315 @@
+﻿@inherits LayoutComponentBase
+@using RelchecDesk_SaaS.Services
+@inject TenantSessionService TenantSession
+@inject NavigationManager Navigation
+
+<div class="page-container">
+    <div class="sidebar">
+        <div class="sidebar-brand">
+            <div class="brand-icon">RC</div>
+            <div class="brand-info">
+                <span class="brand-title">Relchec SaaS</span>
+                <span class="brand-subtitle">@(EsSuperAdminRuta ? "Panel Master" : "Control de Asistencia")</span>
+            </div>
+        </div>
+
+        <div class="sidebar-menu-category">MÓDULOS</div>
+
+        <nav class="sidebar-nav">
+            @if (EsSuperAdminRuta)
+            {
+                <NavLink href="/superadmin" class="nav-item" Match="NavLinkMatch.All">
+                    <i class="bi bi-building-gear"></i>
+                    <span>Directorio Empresas</span>
+                </NavLink>
+            }
+            else
+            {
+                <NavLink href="/asistencias" class="nav-item" Match="NavLinkMatch.All">
+                    <i class="bi bi-clock-history"></i>
+                    <span>Asistencias y Fotos</span>
+                </NavLink>
+                @if (TenantSession.EstaAutenticado)
+                {
+                    <NavLink href="/empleados" class="nav-item" Match="NavLinkMatch.All">
+                        <i class="bi bi-people-fill"></i>
+                        <span>Empleados</span>
+                    </NavLink>
+                    <NavLink href="/panel-control" class="nav-item" Match="NavLinkMatch.All">
+                        <i class="bi bi-sliders"></i>
+                        <span>Panel de control</span>
+                    </NavLink>
+                }
+            }
+        </nav>
+
+        <div class="sidebar-footer">
+            <div class="sidebar-user-box">
+                <div class="user-badge">
+                    <div class="user-avatar">@(EsSuperAdminRuta ? "SA" : "RC")</div>
+                    <div class="user-details">
+                        <span class="user-name">@(EsSuperAdminRuta ? "Superadministrador" : TenantSession.NombreEmpresa)</span>
+                        <span class="user-role">Modo Activo</span>
+                    </div>
+                </div>
+                @if (EsSuperAdminRuta || TenantSession.EstaAutenticado)
+                {
+                    <button class="btn-logout-full" @onclick="CerrarSesion">
+                        <i class="bi bi-box-arrow-right me-1"></i> Cerrar Sesión
+                    </button>
+                }
+            </div>
+        </div>
+    </div>
+
+    <div class="main-content-wrapper">
+        <header class="topbar">
+            <div class="topbar-title">
+                <h4>@(EsSuperAdminRuta ? "Administración Global del SaaS" : "Panel de Control y Supervisión")</h4>
+            </div>
+            <div class="topbar-status">
+                <div class="d-flex align-items-center gap-2 bg-light px-3 py-1.5 rounded-pill border">
+                    <i class="bi @(EsSuperAdminRuta ? "bi-shield-check text-success" : "bi-building-fill text-info") fs-6"></i>
+                    <span class="text-muted small">@(EsSuperAdminRuta ? "Perfil:" : "Empresa Conectada:")</span>
+                    <strong class="text-uppercase text-dark font-monospace">@(EsSuperAdminRuta ? "Super Admin" : (string.IsNullOrEmpty(TenantSession.TenantId) ? "Ninguna" : TenantSession.TenantId))</strong>
+                </div>
+            </div>
+        </header>
+
+        <main class="content-body">
+            @Body
+        </main>
+    </div>
+</div>
+
+<div id="blazor-error-ui">
+    An unhandled error has occurred.
+    <a href="" class="reload">Reload</a>
+    <a class="dismiss">🗙</a>
+</div>
+
+<style>
+    :root {
+        --sidebar-bg: #1B2E33;
+        --sidebar-hover: #243B42;
+        --sidebar-active: #2D4A53;
+        --accent-mint: #A2D2BE;
+        --content-bg: #F4F7F6;
+        --text-dark: #2C3E50;
+        --card-bg: #FFFFFF;
+    }
+
+    body {
+        margin: 0;
+        font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        background-color: var(--content-bg);
+        color: var(--text-dark);
+    }
+
+    .page-container {
+        display: flex;
+        height: 100vh;
+        overflow: hidden;
+    }
+
+    .sidebar {
+        width: 260px;
+        background-color: var(--sidebar-bg);
+        color: #fff;
+        display: flex;
+        flex-direction: column;
+        border-right: 1px solid rgba(255,255,255,0.05);
+    }
+
+    .sidebar-brand {
+        padding: 20px;
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        background-color: rgba(0,0,0,0.15);
+    }
+
+    .brand-icon {
+        width: 38px;
+        height: 38px;
+        background-color: var(--accent-mint);
+        color: var(--sidebar-bg);
+        font-weight: bold;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        border-radius: 8px;
+        font-size: 1.1rem;
+    }
+
+    .brand-info {
+        display: flex;
+        flex-direction: column;
+    }
+
+    .brand-title {
+        font-weight: 600;
+        font-size: 1rem;
+        letter-spacing: 0.5px;
+    }
+
+    .brand-subtitle {
+        font-size: 0.75rem;
+        color: #94A3B8;
+    }
+
+    .sidebar-menu-category {
+        padding: 20px 20px 10px 20px;
+        font-size: 0.7rem;
+        letter-spacing: 1.2px;
+        color: #718096;
+        font-weight: bold;
+    }
+
+    .sidebar-nav {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        padding: 0 12px;
+        flex: 1;
+    }
+
+    .nav-item {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 12px 16px;
+        color: #CBD5E1;
+        text-decoration: none;
+        border-radius: 8px;
+        font-size: 0.9rem;
+        transition: all 0.2s ease;
+    }
+
+        .nav-item:hover {
+            background-color: var(--sidebar-hover);
+            color: #FFF;
+        }
+
+        .nav-item.active {
+            background-color: var(--sidebar-active);
+            color: var(--accent-mint);
+            font-weight: 500;
+            border-left: 4px solid var(--accent-mint);
+        }
+
+    .sidebar-footer {
+        padding: 14px;
+        border-top: 1px solid rgba(255,255,255,0.08);
+        background-color: rgba(0,0,0,0.1);
+    }
+
+    .sidebar-user-box {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+    }
+
+    .user-badge {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+    }
+
+    .user-avatar {
+        width: 34px;
+        height: 34px;
+        background-color: #334E58;
+        color: var(--accent-mint);
+        border-radius: 50%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 0.85rem;
+        font-weight: bold;
+    }
+
+    .user-details {
+        display: flex;
+        flex-direction: column;
+    }
+
+    .user-name {
+        font-size: 0.85rem;
+        color: #FFF;
+        font-weight: 500;
+    }
+
+    .user-role {
+        font-size: 0.7rem;
+        color: #94A3B8;
+    }
+
+    .btn-logout-full {
+        width: 100%;
+        background-color: rgba(239, 68, 68, 0.15);
+        color: #FCA5A5;
+        border: 1px solid rgba(239, 68, 68, 0.3);
+        padding: 6px 10px;
+        border-radius: 6px;
+        font-size: 0.78rem;
+        font-weight: 600;
+        cursor: pointer;
+        transition: all 0.2s;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        text-align: center;
+    }
+
+        .btn-logout-full:hover {
+            background-color: #EF4444;
+            color: #FFFFFF;
+            border-color: #EF4444;
+        }
+
+    .main-content-wrapper {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+    }
+
+    .topbar {
+        height: 65px;
+        background-color: var(--card-bg);
+        border-bottom: 1px solid #E2E8F0;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 0 30px;
+    }
+
+    .topbar-title h4 {
+        margin: 0;
+        font-size: 1.15rem;
+        font-weight: 600;
+        color: #1E293B;
+    }
+
+    .content-body {
+        flex: 1;
+        overflow-y: auto;
+        padding: 30px;
+    }
+</style>
+
+@code {
+    private bool EsSuperAdminRuta => Navigation.Uri.Contains("/superadmin", StringComparison.OrdinalIgnoreCase);
+
+    protected override void OnInitialized()
+    {
+        Navigation.LocationChanged += (s, e) => StateHasChanged();
+    }
+
+    private void CerrarSesion()
+    {
+        TenantSession.CerrarSesion();
+        Navigation.NavigateTo("/", forceLoad: true);
+    }
+}

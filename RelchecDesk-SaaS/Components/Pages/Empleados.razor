@@ -1,0 +1,1276 @@
+﻿@page "/empleados"
+@using System.Globalization
+@using System.Text
+@using RelchecDesk_SaaS.Models
+@using RelchecDesk_SaaS.Services
+@inject FirebaseService FirebaseService
+@inject TenantSessionService TenantSession
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+@rendermode InteractiveServer
+
+<PageTitle>Relchec SaaS - Empleados</PageTitle>
+
+<div style="padding: 0px;">
+    <!-- ENCABEZADO Y CARGA CSV -->
+    <div style="background: #FFFFFF; border-radius: 10px; border: 1px solid #E2E8F0; overflow: hidden; margin-bottom: 14px; box-shadow: 0 1px 3px rgba(0,0,0,0.05);">
+        <div style="background: #1B2E33; color: #A2D2BE; padding: 10px 16px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
+            <span style="font-weight: 700; font-size: 0.95rem;"><i class="bi bi-people-fill me-2"></i>Catálogo de Empleados (Multi-Tenant)</span>
+            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                <button type="button" @onclick="AbrirAltaEmpleado" disabled="@cargando"
+                        style="background: #ECFDF5; color: #065F46; border: 1px solid #A7F3D0; padding: 5px 14px; border-radius: 50px; font-size: 0.8rem; font-weight: 700; cursor: pointer;">
+                    <i class="bi bi-person-plus-fill me-1"></i>Nuevo Empleado
+                </button>
+                <button type="button" @onclick="DescargarPlantillaCsvAsync" disabled="@(cargando || importando || descargandoPlantilla || descargandoRespaldo || eliminandoTodos)"
+                        style="background: rgba(236, 253, 245, 0.16); color: #ECFDF5; border: 1px solid rgba(167, 243, 208, 0.55); padding: 5px 14px; border-radius: 50px; font-size: 0.8rem; font-weight: 700; cursor: pointer;">
+                    <i class="bi bi-download me-1"></i>@(descargandoPlantilla ? "Generando..." : "Plantilla CSV")
+                </button>
+                <button type="button" @onclick="DescargarRespaldoCsvAsync" disabled="@(cargando || importando || descargandoPlantilla || descargandoRespaldo || eliminandoTodos || empleados.Count == 0)"
+                        style="background: rgba(224, 242, 254, 0.18); color: #E0F2FE; border: 1px solid rgba(186, 230, 253, 0.55); padding: 5px 14px; border-radius: 50px; font-size: 0.8rem; font-weight: 700; cursor: pointer; opacity: @(cargando || importando || descargandoPlantilla || descargandoRespaldo || eliminandoTodos || empleados.Count == 0 ? "0.55" : "1");">
+                    <i class="bi bi-cloud-arrow-down-fill me-1"></i>@(descargandoRespaldo ? "Respaldando..." : $"Respaldo CSV ({empleados.Count})")
+                </button>
+                <label style="background: #A2D2BE; color: #1B2E33; padding: 5px 14px; border-radius: 50px; font-size: 0.8rem; font-weight: 700; cursor: pointer; margin: 0; display: inline-flex; align-items: center; gap: 6px;">
+                    <i class="bi bi-file-earmark-spreadsheet"></i>
+                    <span>@(importando ? "Importando..." : "Cargar CSV")</span>
+                    <InputFile OnChange="OnCsvSeleccionado" accept=".csv,text/csv" disabled="@(importando || eliminandoTodos)" style="display: none;" />
+                </label>
+                <button type="button" @onclick="SolicitarEliminarTodosEmpleados" disabled="@(cargando || importando || eliminandoTodos || empleados.Count == 0)"
+                        style="background: #FEF2F2; color: #991B1B; border: 1px solid #FECACA; padding: 5px 14px; border-radius: 50px; font-size: 0.8rem; font-weight: 700; cursor: pointer; opacity: @(cargando || importando || eliminandoTodos || empleados.Count == 0 ? "0.55" : "1");">
+                    <i class="bi bi-trash3-fill me-1"></i>Eliminar todos
+                </button>
+                <button type="button" @onclick="CargarEmpleadosAsync" disabled="@(cargando || eliminandoTodos)" style="background: rgba(162,210,190,0.16); color: #A2D2BE; border: 1px solid rgba(162,210,190,0.45); padding: 5px 12px; border-radius: 50px; font-size: 0.8rem; font-weight: 600; cursor: pointer;">
+                    <i class="bi bi-arrow-clockwise me-1"></i>Refrescar
+                </button>
+            </div>
+        </div>
+
+        <div style="padding: 12px 16px; display: flex; flex-wrap: wrap; gap: 10px; align-items: end;">
+            <div style="flex: 2; min-width: 210px;">
+                <label style="display: block; font-size: 0.7rem; font-weight: 700; color: #1B2E33; margin-bottom: 3px;">BUSCAR</label>
+                <input type="text" placeholder="Número o nombre..." @bind="filtroTexto" @bind:event="oninput"
+                       style="width: 100%; box-sizing: border-box; padding: 6px 10px; border: 1px solid #CBD5E1; border-radius: 6px; font-size: 0.82rem;" />
+            </div>
+            <div style="flex: 1; min-width: 150px;">
+                <label style="display: block; font-size: 0.7rem; font-weight: 700; color: #1B2E33; margin-bottom: 3px;">SUCURSAL</label>
+                <select @bind="filtroSucursal" style="width: 100%; box-sizing: border-box; padding: 6px 10px; border: 1px solid #CBD5E1; border-radius: 6px; font-size: 0.82rem; background: #FFFFFF;">
+                    <option value="">-- Todas --</option>
+                    @foreach (var suc in sucursales)
+                    {
+                        <option value="@suc">@suc</option>
+                    }
+                </select>
+            </div>
+            <div style="flex: 1.4; min-width: 220px;">
+                <label style="display: block; font-size: 0.7rem; font-weight: 700; color: #1B2E33; margin-bottom: 3px;">DISPOSITIVO AUTORIZADO</label>
+                <select @bind="dispositivoSeleccionadoId" style="width: 100%; box-sizing: border-box; padding: 6px 10px; border: 1px solid #CBD5E1; border-radius: 6px; font-size: 0.82rem; background: #FFFFFF;">
+                    @if (dispositivosAutorizados.Count == 0)
+                    {
+                        <option value="">-- Sin dispositivos autorizados --</option>
+                    }
+                    else
+                    {
+                        @foreach (var dev in dispositivosAutorizados)
+                        {
+                            <option value="@dev.DeviceId">@dev.Etiqueta</option>
+                        }
+                    }
+                </select>
+            </div>
+            <div>
+                <button type="button" @onclick="CargarEmpleadosADispositivoAsync"
+                        disabled="@(enviandoApp || eliminandoTodos || string.IsNullOrWhiteSpace(dispositivoSeleccionadoId) || EmpleadosFiltrados.Count == 0)"
+                        style="background: #1B2E33; color: #A2D2BE; border: 1px solid #1B2E33; padding: 6px 14px; border-radius: 6px; font-size: 0.8rem; font-weight: 700; cursor: pointer; opacity: @(enviandoApp || eliminandoTodos || string.IsNullOrWhiteSpace(dispositivoSeleccionadoId) || EmpleadosFiltrados.Count == 0 ? "0.55" : "1");">
+                    <i class="bi bi-phone-fill me-1"></i>
+                    @(enviandoApp ? "Cargando..." : $"Cargar a App ({EmpleadosFiltrados.Count})")
+                </button>
+            </div>
+        </div>
+
+        <div style="padding: 0 16px 10px 16px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 0.75rem; color: #64748B;">
+            <span>
+                Destino en APP: <strong style="font-family: monospace; color: #0F172A;">empleados.csv</strong> (crear/actualizar) — Solo BASE: <span style="font-family: monospace;">Numero, Nombre, Puesto, Sucursal, TipoJornada</span>.
+            </span>
+            <span>Total: <strong>@EmpleadosFiltrados.Count</strong> / @empleados.Count</span>
+        </div>
+
+        @if (!string.IsNullOrEmpty(mensajeEstado))
+        {
+            <div style="margin: 0 16px 14px 16px; padding: 10px 14px; border-radius: 8px; font-size: 0.82rem; font-weight: 600; background: @(esError ? "#FEF2F2" : "#ECFDF5"); color: @(esError ? "#991B1B" : "#065F46"); border: 1px solid @(esError ? "#FECACA" : "#A7F3D0");">
+                @mensajeEstado
+            </div>
+        }
+    </div>
+
+    <!-- TABLA -->
+    <div style="background: #FFFFFF; border-radius: 10px; border: 1px solid #E2E8F0; overflow: hidden; box-shadow: 0 1px 3px rgba(0,0,0,0.05);">
+        @if (cargando)
+        {
+            <div style="padding: 28px; text-align: center; color: #64748B;">
+                <span class="spinner-border spinner-border-sm me-2"></span>Cargando empleados...
+            </div>
+        }
+        else if (EmpleadosFiltrados.Count == 0)
+        {
+            <div style="padding: 28px; text-align: center; color: #64748B;">
+                No hay empleados registrados para esta empresa. Usa <strong>Nuevo Empleado</strong> o carga un CSV para comenzar.
+            </div>
+        }
+        else
+        {
+            <div style="width: 100%; overflow-x: auto; max-height: 520px; overflow-y: auto;">
+                <table style="width: 100%; border-collapse: collapse; font-size: 0.82rem;">
+                    <thead>
+                        <tr style="background: #F4F7F6; color: #1B2E33; border-bottom: 2px solid #D8E5E1;">
+                            <th style="padding: 9px 12px; text-align: left; position: sticky; top: 0; background: #F4F7F6;">Número</th>
+                            <th style="padding: 9px 12px; text-align: left; position: sticky; top: 0; background: #F4F7F6;">Nombre</th>
+                            <th style="padding: 9px 12px; text-align: left; position: sticky; top: 0; background: #F4F7F6;">Puesto / Sucursal</th>
+                            <th style="padding: 9px 12px; text-align: left; position: sticky; top: 0; background: #F4F7F6;">Jornada</th>
+                            <th style="padding: 9px 12px; text-align: left; position: sticky; top: 0; background: #F4F7F6;">Turno</th>
+                            <th style="padding: 9px 12px; text-align: left; position: sticky; top: 0; background: #F4F7F6;">Asist. / Horas</th>
+                            <th style="padding: 9px 12px; text-align: left; position: sticky; top: 0; background: #F4F7F6;">Estado</th>
+                            <th style="padding: 9px 12px; text-align: center; position: sticky; top: 0; background: #F4F7F6;">Acciones</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var emp in EmpleadosFiltrados)
+                        {
+                            <tr style="border-bottom: 1px solid #F1F5F9;">
+                                <td style="padding: 9px 12px; font-family: monospace; font-weight: 700;">@emp.Numero</td>
+                                <td style="padding: 9px 12px; font-weight: 600; color: #0F172A;">@emp.Nombre</td>
+                                <td style="padding: 9px 12px;">
+                                    <div>@emp.Puesto</div>
+                                    <div style="font-size: 0.72rem; color: #64748B;">@emp.Sucursal</div>
+                                </td>
+                                <td style="padding: 9px 12px;">
+                                    <span style="background: #E6FFFA; color: #047857; padding: 2px 8px; border-radius: 50px; font-size: 0.72rem; font-weight: 600;">@emp.TipoJornada</span>
+                                </td>
+                                <td style="padding: 9px 12px; font-family: monospace;">@(string.IsNullOrWhiteSpace(emp.Turno) ? "--" : emp.Turno)</td>
+                                <td style="padding: 9px 12px; font-family: monospace;">@emp.Asistencias / @emp.HorasTotales</td>
+                                <td style="padding: 9px 12px;">
+                                    @if (emp.PerfilIncompleto)
+                                    {
+                                        <span style="background: #FEF3C7; color: #92400E; padding: 2px 8px; border-radius: 50px; font-size: 0.72rem; font-weight: 600;">Incompleto</span>
+                                    }
+                                    else
+                                    {
+                                        <span style="background: #DCFCE7; color: #166534; padding: 2px 8px; border-radius: 50px; font-size: 0.72rem; font-weight: 600;">Completo</span>
+                                    }
+                                </td>
+                                <td style="padding: 9px 12px; text-align: center; white-space: nowrap;">
+                                    <div style="display: inline-flex; align-items: center; gap: 6px;">
+                                        <button type="button" @onclick="() => AbrirEdicion(emp)"
+                                                style="background: #E0F2FE; color: #0284C7; border: 1px solid #BAE6FD; padding: 4px 12px; border-radius: 50px; font-size: 0.76rem; font-weight: 600; cursor: pointer;">
+                                            <i class="bi bi-pencil-square me-1"></i>Editar
+                                        </button>
+                                        <button type="button" @onclick="() => SolicitarEliminarEmpleado(emp)"
+                                                style="background: #FEF2F2; color: #DC2626; border: 1px solid #FECACA; padding: 4px 12px; border-radius: 50px; font-size: 0.76rem; font-weight: 600; cursor: pointer;">
+                                            <i class="bi bi-trash3 me-1"></i>Eliminar
+                                        </button>
+                                    </div>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </div>
+</div>
+
+<!-- MODAL DE ALTA / EDICIÓN AMPLIO Y SIN DESBORDAMIENTO -->
+@if (mostrarModal && empleadoEditando != null)
+{
+    bool esCorrida = EsJornadaCorrida(empleadoEditando.TipoJornada);
+
+    <div style="position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; background: rgba(15, 23, 42, 0.72); backdrop-filter: blur(4px); display: flex; justify-content: center; align-items: center; z-index: 9999; padding: 16px; box-sizing: border-box;">
+        <div style="background: #FFFFFF; width: 100%; max-width: 1120px; border-radius: 16px; overflow: hidden; max-height: 92vh; display: flex; flex-direction: column; box-shadow: 0 25px 60px -12px rgba(0, 0, 0, 0.45); border: 1px solid #CBD5E1;">
+            <!-- HEADER -->
+            <div style="background: #1B2E33; color: #FFFFFF; padding: 14px 22px; display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-shrink: 0;">
+                <div style="min-width: 0;">
+                    <h5 style="margin: 0; font-size: 1.08rem; font-weight: 700; color: #FFFFFF;">
+                        @(esAltaNueva ? "Nuevo Empleado" : $"Editar Empleado #{empleadoEditando.Numero}")
+                    </h5>
+                    <div style="color: #A2D2BE; font-size: 0.82rem; font-weight: 600; margin-top: 2px;">
+                        @(string.IsNullOrWhiteSpace(empleadoEditando.Nombre) ? "Captura los datos BASE y horarios (opcionales)" : empleadoEditando.Nombre)
+                    </div>
+                </div>
+                <button type="button" @onclick="CerrarModal" title="Cerrar"
+                        style="background: rgba(255,255,255,0.14); border: 1px solid rgba(255,255,255,0.22); color: #FFFFFF; width: 34px; height: 34px; border-radius: 50%; cursor: pointer; font-size: 1.1rem; line-height: 1; display: flex; align-items: center; justify-content: center; flex-shrink: 0;">
+                    &times;
+                </button>
+            </div>
+
+            <!-- BODY -->
+            <div style="padding: 20px 22px; overflow-y: auto; overflow-x: hidden; display: flex; flex-direction: column; gap: 18px; box-sizing: border-box;">
+                @if (!string.IsNullOrEmpty(errorModal))
+                {
+                    <div style="padding: 10px 14px; border-radius: 8px; font-size: 0.82rem; font-weight: 600; background: #FEF2F2; color: #991B1B; border: 1px solid #FECACA;">
+                        @errorModal
+                    </div>
+                }
+
+                <!-- DATOS GENERALES -->
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 12px;">
+                    @if (esAltaNueva)
+                    {
+                        <div style="min-width: 0;">
+                            <label style="display: block; font-size: 0.72rem; font-weight: 700; color: #1B2E33; margin-bottom: 4px;">Número *</label>
+                            <input @bind="empleadoEditando.Numero" placeholder="Ej. 105"
+                                   style="width: 100%; min-width: 0; box-sizing: border-box; padding: 7px 10px; border: 1px solid #CBD5E1; border-radius: 7px; font-size: 0.84rem; font-family: monospace;" />
+                        </div>
+                    }
+                <div style="min-width: 0;">
+                    <label style="display: block; font-size: 0.72rem; font-weight: 700; color: #1B2E33; margin-bottom: 4px;">Nombre *</label>
+                    <input @bind="empleadoEditando.Nombre" style="width: 100%; min-width: 0; box-sizing: border-box; padding: 7px 10px; border: 1px solid #CBD5E1; border-radius: 7px; font-size: 0.84rem;" />
+                </div>
+                <div style="min-width: 0;">
+                    <label style="display: block; font-size: 0.72rem; font-weight: 700; color: #1B2E33; margin-bottom: 4px;">Puesto</label>
+                    <input @bind="empleadoEditando.Puesto" style="width: 100%; min-width: 0; box-sizing: border-box; padding: 7px 10px; border: 1px solid #CBD5E1; border-radius: 7px; font-size: 0.84rem;" />
+                </div>
+                <div style="min-width: 0;">
+                    <label style="display: block; font-size: 0.72rem; font-weight: 700; color: #1B2E33; margin-bottom: 4px;">Sucursal</label>
+                    <input @bind="empleadoEditando.Sucursal" style="width: 100%; min-width: 0; box-sizing: border-box; padding: 7px 10px; border: 1px solid #CBD5E1; border-radius: 7px; font-size: 0.84rem;" />
+                </div>
+                <div style="min-width: 0;">
+                    <label style="display: block; font-size: 0.72rem; font-weight: 700; color: #1B2E33; margin-bottom: 4px;">TipoJornada</label>
+                    <select value="@empleadoEditando.TipoJornada" @onchange="OnTipoJornadaChanged"
+                            style="width: 100%; min-width: 0; box-sizing: border-box; padding: 7px 10px; border: 1px solid #CBD5E1; border-radius: 7px; font-size: 0.84rem; background: #FFFFFF;">
+                        <option value="Completa">Completa</option>
+                        <option value="Corrida">Corrida</option>
+                    </select>
+                </div>
+                <div style="min-width: 0;">
+                    <label style="display: block; font-size: 0.72rem; font-weight: 700; color: #1B2E33; margin-bottom: 4px;">TURNO</label>
+                    <input @bind="empleadoEditando.Turno" style="width: 100%; min-width: 0; box-sizing: border-box; padding: 7px 10px; border: 1px solid #CBD5E1; border-radius: 7px; font-size: 0.84rem; font-family: monospace;" />
+                </div>
+                <div style="min-width: 0;">
+                    <label style="display: block; font-size: 0.72rem; font-weight: 700; color: #1B2E33; margin-bottom: 4px;">Asistencias (auto)</label>
+                    <input readonly value="@empleadoEditando.Asistencias"
+                           style="width: 100%; min-width: 0; box-sizing: border-box; padding: 7px 10px; border: 1px solid #CBD5E1; border-radius: 7px; font-size: 0.84rem; font-family: monospace; background: #F1F5F9; color: #0F172A; font-weight: 700; cursor: not-allowed;" />
+                </div>
+                <div style="min-width: 0;">
+                    <label style="display: block; font-size: 0.72rem; font-weight: 700; color: #1B2E33; margin-bottom: 4px;">Horas_Totales (auto)</label>
+                    <input readonly value="@empleadoEditando.HorasTotales"
+                           style="width: 100%; min-width: 0; box-sizing: border-box; padding: 7px 10px; border: 1px solid #CBD5E1; border-radius: 7px; font-size: 0.84rem; font-family: monospace; background: #F1F5F9; color: #0F172A; font-weight: 700; cursor: not-allowed;" />
+                </div>
+            </div>
+
+            <!-- HORARIOS POR DÍA -->
+            <div style="border-top: 1px solid #E2E8F0; padding-top: 14px;">
+                <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px;">
+                    <span style="font-size: 0.82rem; font-weight: 700; color: #1B2E33;">
+                        Horarios por Día (ME / MS / VE / VS)
+                    </span>
+                    <span style="font-size: 0.72rem; color: #64748B;">
+                        @(esCorrida
+                                                ? "Jornada Corrida: MS y VE deshabilitados; calcula VS - ME por día."
+                                                : "Jornada Completa: ME, MS, VE y VS activos; calcula (MS - ME) + (VS - VE) por día.")
+                    </span>
+                </div>
+
+                    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(310px, 1fr)); gap: 12px;">
+                    @foreach (var dia in DiasEdicion)
+                        {
+                            string vME = dia.LeerME(empleadoEditando);
+                            string vMS = dia.LeerMS(empleadoEditando);
+                            string vVE = dia.LeerVE(empleadoEditando);
+                            string vVS = dia.LeerVS(empleadoEditando);
+                            bool tieneHorario = !string.IsNullOrWhiteSpace(vME) || !string.IsNullOrWhiteSpace(vMS) || !string.IsNullOrWhiteSpace(vVE) || !string.IsNullOrWhiteSpace(vVS);
+
+                            <div style="background: @(tieneHorario ? "#F4FBF8" : "#F8FAFC"); border: 1px solid @(tieneHorario ? "#86EFAC" : "#CBD5E1"); border-radius: 10px; padding: 10px 12px; min-width: 0; box-sizing: border-box;">
+                                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+                                    <span style="font-size: 0.78rem; font-weight: 700; color: #0F172A; letter-spacing: 0.4px;">@dia.Etiqueta</span>
+                                    <span style="font-size: 0.66rem; font-weight: 700; padding: 1px 7px; border-radius: 50px; background: @(tieneHorario ? "#DCFCE7" : "#E2E8F0"); color: @(tieneHorario ? "#166534" : "#475569");">
+                                        @(tieneHorario ? "Con horario" : "Vacío")
+                                    </span>
+                                </div>
+                                <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px;">
+                                    <div style="min-width: 0;">
+                                        <span style="display: block; font-size: 0.65rem; font-weight: 700; color: #64748B; margin-bottom: 2px; text-align: center;">ME</span>
+                                        <input value="@vME" @onchange="e => OnHorarioCambiado(dia, 0, e.Value?.ToString() ?? string.Empty)"
+                                               style="width: 100%; min-width: 0; box-sizing: border-box; padding: 6px 6px; border: 1px solid #CBD5E1; border-radius: 6px; font-size: 0.8rem; font-family: monospace; text-align: center; background: #FFFFFF;" />
+                                    </div>
+                                    <div style="min-width: 0;">
+                                        <span style="display: block; font-size: 0.65rem; font-weight: 700; color: #64748B; margin-bottom: 2px; text-align: center;">MS</span>
+                                        <input disabled="@esCorrida" value="@vMS" @onchange="e => OnHorarioCambiado(dia, 1, e.Value?.ToString() ?? string.Empty)"
+                                               style="@EstiloInputHorario(esCorrida)" />
+                                    </div>
+                                    <div style="min-width: 0;">
+                                        <span style="display: block; font-size: 0.65rem; font-weight: 700; color: #64748B; margin-bottom: 2px; text-align: center;">VE</span>
+                                        <input disabled="@esCorrida" value="@vVE" @onchange="e => OnHorarioCambiado(dia, 2, e.Value?.ToString() ?? string.Empty)"
+                                               style="@EstiloInputHorario(esCorrida)" />
+                                    </div>
+                                    <div style="min-width: 0;">
+                                        <span style="display: block; font-size: 0.65rem; font-weight: 700; color: #64748B; margin-bottom: 2px; text-align: center;">VS</span>
+                                        <input value="@vVS" @onchange="e => OnHorarioCambiado(dia, 3, e.Value?.ToString() ?? string.Empty)"
+                                               style="width: 100%; min-width: 0; box-sizing: border-box; padding: 6px 6px; border: 1px solid #CBD5E1; border-radius: 6px; font-size: 0.8rem; font-family: monospace; text-align: center; background: #FFFFFF;" />
+                                    </div>
+                                </div>
+                            </div>
+                        }
+                    </div>
+                </div>
+
+                <!-- DÍAS LABORABLES (AUTOCALCULADOS, NO EDITABLES) -->
+                <div style="border-top: 1px solid #E2E8F0; padding-top: 14px;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px;">
+                        <span style="font-size: 0.82rem; font-weight: 700; color: #1B2E33;">
+                            Días (lunes .. domingo) — Totales calculados automáticamente
+                        </span>
+                        <span style="font-size: 0.72rem; color: #64748B;">Solo lectura</span>
+                    </div>
+                    <div style="display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px;">
+                        <div style="min-width: 0;">
+                            <span style="display: block; font-size: 0.66rem; font-weight: 700; color: #64748B; margin-bottom: 2px; text-align: center;">LUN</span>
+                            <input readonly value="@empleadoEditando.DiaLunes" style="width: 100%; min-width: 0; box-sizing: border-box; padding: 6px; border: 1px solid #CBD5E1; border-radius: 6px; font-size: 0.8rem; text-align: center; font-family: monospace; background: #F1F5F9; color: #0F172A; font-weight: 700; cursor: not-allowed;" />
+                        </div>
+                        <div style="min-width: 0;">
+                            <span style="display: block; font-size: 0.66rem; font-weight: 700; color: #64748B; margin-bottom: 2px; text-align: center;">MAR</span>
+                            <input readonly value="@empleadoEditando.DiaMartes" style="width: 100%; min-width: 0; box-sizing: border-box; padding: 6px; border: 1px solid #CBD5E1; border-radius: 6px; font-size: 0.8rem; text-align: center; font-family: monospace; background: #F1F5F9; color: #0F172A; font-weight: 700; cursor: not-allowed;" />
+                        </div>
+                        <div style="min-width: 0;">
+                            <span style="display: block; font-size: 0.66rem; font-weight: 700; color: #64748B; margin-bottom: 2px; text-align: center;">MIE</span>
+                            <input readonly value="@empleadoEditando.DiaMiercoles" style="width: 100%; min-width: 0; box-sizing: border-box; padding: 6px; border: 1px solid #CBD5E1; border-radius: 6px; font-size: 0.8rem; text-align: center; font-family: monospace; background: #F1F5F9; color: #0F172A; font-weight: 700; cursor: not-allowed;" />
+                        </div>
+                        <div style="min-width: 0;">
+                            <span style="display: block; font-size: 0.66rem; font-weight: 700; color: #64748B; margin-bottom: 2px; text-align: center;">JUE</span>
+                            <input readonly value="@empleadoEditando.DiaJueves" style="width: 100%; min-width: 0; box-sizing: border-box; padding: 6px; border: 1px solid #CBD5E1; border-radius: 6px; font-size: 0.8rem; text-align: center; font-family: monospace; background: #F1F5F9; color: #0F172A; font-weight: 700; cursor: not-allowed;" />
+                        </div>
+                        <div style="min-width: 0;">
+                            <span style="display: block; font-size: 0.66rem; font-weight: 700; color: #64748B; margin-bottom: 2px; text-align: center;">VIE</span>
+                            <input readonly value="@empleadoEditando.DiaViernes" style="width: 100%; min-width: 0; box-sizing: border-box; padding: 6px; border: 1px solid #CBD5E1; border-radius: 6px; font-size: 0.8rem; text-align: center; font-family: monospace; background: #F1F5F9; color: #0F172A; font-weight: 700; cursor: not-allowed;" />
+                        </div>
+                        <div style="min-width: 0;">
+                            <span style="display: block; font-size: 0.66rem; font-weight: 700; color: #64748B; margin-bottom: 2px; text-align: center;">SAB</span>
+                            <input readonly value="@empleadoEditando.DiaSabado" style="width: 100%; min-width: 0; box-sizing: border-box; padding: 6px; border: 1px solid #CBD5E1; border-radius: 6px; font-size: 0.8rem; text-align: center; font-family: monospace; background: #F1F5F9; color: #0F172A; font-weight: 700; cursor: not-allowed;" />
+                        </div>
+                        <div style="min-width: 0;">
+                            <span style="display: block; font-size: 0.66rem; font-weight: 700; color: #64748B; margin-bottom: 2px; text-align: center;">DOM</span>
+                            <input readonly value="@empleadoEditando.DiaDomingo" style="width: 100%; min-width: 0; box-sizing: border-box; padding: 6px; border: 1px solid #CBD5E1; border-radius: 6px; font-size: 0.8rem; text-align: center; font-family: monospace; background: #F1F5F9; color: #0F172A; font-weight: 700; cursor: not-allowed;" />
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- FOOTER -->
+            <div style="padding: 13px 22px; border-top: 1px solid #E2E8F0; background: #F8FAFC; display: flex; justify-content: flex-end; gap: 10px; flex-shrink: 0;">
+                <button type="button" @onclick="CerrarModal" disabled="@guardando" style="background: #E2E8F0; color: #334155; border: none; padding: 9px 20px; border-radius: 50px; font-weight: 600; cursor: pointer;">Cancelar</button>
+                <button type="button" @onclick="GuardarEdicionAsync" disabled="@guardando" style="background: #1B2E33; color: #A2D2BE; border: none; padding: 9px 24px; border-radius: 50px; font-weight: 700; cursor: pointer;">
+                    @(guardando ? "Guardando..." : (esAltaNueva ? "Crear Empleado" : "Guardar Cambios"))
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
+<!-- MODAL DE ADVERTENCIA PARA ELIMINAR EMPLEADO -->
+@if (mostrarModalEliminar && empleadoAEliminar != null)
+{
+    <div style="position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; background: rgba(15, 23, 42, 0.72); backdrop-filter: blur(4px); display: flex; justify-content: center; align-items: center; z-index: 10000; padding: 16px; box-sizing: border-box;">
+        <div style="background: #FFFFFF; width: 100%; max-width: 460px; border-radius: 16px; overflow: hidden; box-shadow: 0 25px 60px -12px rgba(0, 0, 0, 0.45); border: 1px solid #FECACA;">
+            <div style="background: #991B1B; color: #FFFFFF; padding: 14px 20px; display: flex; justify-content: space-between; align-items: center;">
+                <h5 style="margin: 0; font-size: 1rem; font-weight: 700;"><i class="bi bi-exclamation-triangle-fill me-2"></i>Advertencia: Eliminar Empleado</h5>
+                <button type="button" @onclick="CancelarEliminarEmpleado" disabled="@eliminando"
+                        style="background: rgba(255,255,255,0.18); border: none; color: #FFFFFF; width: 30px; height: 30px; border-radius: 50%; cursor: pointer; font-size: 1rem; line-height: 1;">
+                    &times;
+                </button>
+            </div>
+            <div style="padding: 20px; display: flex; flex-direction: column; gap: 10px; font-size: 0.88rem; color: #334155;">
+                <p style="margin: 0;">
+                    Vas a eliminar del catálogo en Firebase a <strong>@empleadoAEliminar.Nombre</strong> (Número <strong style="font-family: monospace;">#@empleadoAEliminar.Numero</strong>).
+                </p>
+                <div style="background: #FEF2F2; border: 1px solid #FECACA; color: #991B1B; padding: 10px 12px; border-radius: 8px; font-size: 0.8rem;">
+                    Esta acción no se puede deshacer desde el portal. Los registros históricos de asistencia ya capturados no se borran automáticamente.
+                </div>
+            </div>
+            <div style="padding: 12px 20px; background: #F8FAFC; border-top: 1px solid #E2E8F0; display: flex; justify-content: flex-end; gap: 10px;">
+                <button type="button" @onclick="CancelarEliminarEmpleado" disabled="@eliminando"
+                        style="background: #E2E8F0; color: #334155; border: none; padding: 8px 18px; border-radius: 50px; font-weight: 600; cursor: pointer;">
+                    Cancelar
+                </button>
+                <button type="button" @onclick="ConfirmarEliminarEmpleadoAsync" disabled="@eliminando"
+                        style="background: #DC2626; color: #FFFFFF; border: none; padding: 8px 20px; border-radius: 50px; font-weight: 700; cursor: pointer;">
+                    @(eliminando ? "Eliminando..." : "Sí, eliminar")
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
+<!-- MODAL DE ADVERTENCIA PARA ELIMINAR TODOS LOS EMPLEADOS -->
+@if (mostrarModalEliminarTodos)
+{
+    <div style="position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; background: rgba(15, 23, 42, 0.72); backdrop-filter: blur(4px); display: flex; justify-content: center; align-items: center; z-index: 10001; padding: 16px; box-sizing: border-box;">
+        <div style="background: #FFFFFF; width: 100%; max-width: 490px; border-radius: 16px; overflow: hidden; box-shadow: 0 25px 60px -12px rgba(0, 0, 0, 0.45); border: 1px solid #FECACA;">
+            <div style="background: #7F1D1D; color: #FFFFFF; padding: 14px 20px; display: flex; justify-content: space-between; align-items: center;">
+                <h5 style="margin: 0; font-size: 1rem; font-weight: 700;"><i class="bi bi-exclamation-octagon-fill me-2"></i>Advertencia Crítica: Eliminar Todos los Empleados</h5>
+                <button type="button" @onclick="CancelarEliminarTodosEmpleados" disabled="@eliminandoTodos"
+                        style="background: rgba(255,255,255,0.18); border: none; color: #FFFFFF; width: 30px; height: 30px; border-radius: 50%; cursor: pointer; font-size: 1rem; line-height: 1;">
+                    &times;
+                </button>
+            </div>
+            <div style="padding: 20px; display: flex; flex-direction: column; gap: 12px; font-size: 0.88rem; color: #334155;">
+                <p style="margin: 0;">
+                    Vas a eliminar <strong>@empleados.Count empleado(s)</strong> del catálogo en Firebase para la empresa <strong style="font-family: monospace;">@tenantId</strong>.
+                </p>
+                <div style="background: #FEF2F2; border: 1px solid #FECACA; color: #991B1B; padding: 10px 12px; border-radius: 8px; font-size: 0.8rem;">
+                    Esta acción es irreversible desde el portal. Se recomienda descargar primero el <strong>Respaldo CSV</strong>. Si hay un dispositivo autorizado seleccionado, también se enviará el comando de baja masiva.
+                </div>
+                <div>
+                    <label style="display: block; font-size: 0.72rem; font-weight: 700; color: #1B2E33; margin-bottom: 4px;">
+                        Escribe <span style="font-family: monospace; color: #DC2626;">ELIMINAR</span> para confirmar:
+                    </label>
+                    <input type="text" @bind="textoConfirmacionEliminarTodos" @bind:event="oninput" disabled="@eliminandoTodos" placeholder="ELIMINAR"
+                           style="width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #CBD5E1; border-radius: 7px; font-size: 0.84rem; font-family: monospace;" />
+                </div>
+            </div>
+            <div style="padding: 12px 20px; background: #F8FAFC; border-top: 1px solid #E2E8F0; display: flex; justify-content: flex-end; gap: 10px;">
+                <button type="button" @onclick="CancelarEliminarTodosEmpleados" disabled="@eliminandoTodos"
+                        style="background: #E2E8F0; color: #334155; border: none; padding: 8px 18px; border-radius: 50px; font-weight: 600; cursor: pointer;">
+                    Cancelar
+                </button>
+                <button type="button" @onclick="ConfirmarEliminarTodosEmpleadosAsync" disabled="@(eliminandoTodos || !ConfirmacionEliminarTodosValida)"
+                        style="background: #DC2626; color: #FFFFFF; border: none; padding: 8px 20px; border-radius: 50px; font-weight: 700; cursor: pointer; opacity: @(eliminandoTodos || !ConfirmacionEliminarTodosValida ? "0.55" : "1");">
+                    @(eliminandoTodos ? "Eliminando todos..." : $"Sí, eliminar ({empleados.Count})")
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private record DispositivoOpcion(string DeviceId, string Etiqueta);
+
+    private string tenantId = "";
+    private bool cargando = false;
+    private bool importando = false;
+    private bool descargandoPlantilla = false;
+    private bool descargandoRespaldo = false;
+    private bool guardando = false;
+    private bool eliminando = false;
+    private bool eliminandoTodos = false;
+    private bool enviandoApp = false;
+    private bool esError = false;
+    private string mensajeEstado = "";
+    private string errorModal = "";
+
+    private string filtroTexto = "";
+    private string filtroSucursal = "";
+    private string dispositivoSeleccionadoId = "";
+    private List<EmpleadoTenantModel> empleados = new();
+    private List<string> sucursales = new();
+    private List<DispositivoOpcion> dispositivosAutorizados = new();
+
+    private bool mostrarModal = false;
+    private bool esAltaNueva = false;
+    private EmpleadoTenantModel? empleadoEditando;
+
+    private bool mostrarModalEliminar = false;
+    private EmpleadoTenantModel? empleadoAEliminar;
+
+    private bool mostrarModalEliminarTodos = false;
+    private string textoConfirmacionEliminarTodos = "";
+
+    private bool ConfirmacionEliminarTodosValida =>
+        string.Equals(textoConfirmacionEliminarTodos?.Trim(), "ELIMINAR", StringComparison.Ordinal);
+
+    private static readonly string[] HeadersCsvCompletos =
+    {
+        "Numero", "Nombre", "Puesto", "Sucursal", "TipoJornada", "TURNO",
+        "Lunes ME", "Lunes MS", "Lunes VE", "Lunes VS",
+        "Martes ME", "Martes MS", "Martes VE", "Martes VS",
+        "Miercoles ME", "Miercoles MS", "Miercoles VE", "Miercoles VS",
+        "Jueves ME", "Jueves MS", "Jueves VE", "Jueves VS",
+        "Viernes ME", "Viernes MS", "Viernes VE", "Viernes VS",
+        "Sabado ME", "Sabado MS", "Sabado VE", "Sabado VS",
+        "Domingo ME", "Domingo MS", "Domingo VE", "Domingo VS",
+        "Asistencias", "Horas_Totales",
+        "Lunes", "Martes", "Miercoles", "Jueves", "Viernes", "Sabado", "Domingo"
+    };
+
+    private List<EmpleadoTenantModel> EmpleadosFiltrados =>
+        empleados.Where(e =>
+            (string.IsNullOrWhiteSpace(filtroTexto) ||
+             e.Numero.Contains(filtroTexto.Trim(), StringComparison.OrdinalIgnoreCase) ||
+             e.Nombre.Contains(filtroTexto.Trim(), StringComparison.OrdinalIgnoreCase)) &&
+            (string.IsNullOrWhiteSpace(filtroSucursal) || e.Sucursal == filtroSucursal)
+        ).ToList();
+
+    private record DiaConfig(
+        string Etiqueta,
+        Func<EmpleadoTenantModel, string> LeerME, Action<EmpleadoTenantModel, string> EscribirME,
+        Func<EmpleadoTenantModel, string> LeerMS, Action<EmpleadoTenantModel, string> EscribirMS,
+        Func<EmpleadoTenantModel, string> LeerVE, Action<EmpleadoTenantModel, string> EscribirVE,
+        Func<EmpleadoTenantModel, string> LeerVS, Action<EmpleadoTenantModel, string> EscribirVS,
+        Action<EmpleadoTenantModel, string> EscribirTotalDia
+    );
+
+    private static readonly List<DiaConfig> DiasEdicion = new()
+    {
+        new("LUNES",     m => m.LunesME,     (m,v)=>m.LunesME=v,     m => m.LunesMS,     (m,v)=>m.LunesMS=v,     m => m.LunesVE,     (m,v)=>m.LunesVE=v,     m => m.LunesVS,     (m,v)=>m.LunesVS=v,     (m,v)=>m.DiaLunes=v),
+        new("MARTES",    m => m.MartesME,    (m,v)=>m.MartesME=v,    m => m.MartesMS,    (m,v)=>m.MartesMS=v,    m => m.MartesVE,    (m,v)=>m.MartesVE=v,    m => m.MartesVS,    (m,v)=>m.MartesVS=v,    (m,v)=>m.DiaMartes=v),
+        new("MIERCOLES", m => m.MiercolesME, (m,v)=>m.MiercolesME=v, m => m.MiercolesMS, (m,v)=>m.MiercolesMS=v, m => m.MiercolesVE, (m,v)=>m.MiercolesVE=v, m => m.MiercolesVS, (m,v)=>m.MiercolesVS=v, (m,v)=>m.DiaMiercoles=v),
+        new("JUEVES",    m => m.JuevesME,    (m,v)=>m.JuevesME=v,    m => m.JuevesMS,    (m,v)=>m.JuevesMS=v,    m => m.JuevesVE,    (m,v)=>m.JuevesVE=v,    m => m.JuevesVS,    (m,v)=>m.JuevesVS=v,    (m,v)=>m.DiaJueves=v),
+        new("VIERNES",   m => m.ViernesME,   (m,v)=>m.ViernesME=v,   m => m.ViernesMS,   (m,v)=>m.ViernesMS=v,   m => m.ViernesVE,   (m,v)=>m.ViernesVE=v,   m => m.ViernesVS,   (m,v)=>m.ViernesVS=v,   (m,v)=>m.DiaViernes=v),
+        new("SABADO",    m => m.SabadoME,    (m,v)=>m.SabadoME=v,    m => m.SabadoMS,    (m,v)=>m.SabadoMS=v,    m => m.SabadoVE,    (m,v)=>m.SabadoVE=v,    m => m.SabadoVS,    (m,v)=>m.SabadoVS=v,    (m,v)=>m.DiaSabado=v),
+        new("DOMINGO",   m => m.DomingoME,   (m,v)=>m.DomingoME=v,   m => m.DomingoMS,   (m,v)=>m.DomingoMS=v,   m => m.DomingoVE,   (m,v)=>m.DomingoVE=v,   m => m.DomingoVS,   (m,v)=>m.DomingoVS=v,   (m,v)=>m.DiaDomingo=v),
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Task.Delay(50);
+        if (!TenantSession.EstaAutenticado || string.IsNullOrWhiteSpace(TenantSession.TenantId))
+        {
+            Navigation.NavigateTo("/");
+            return;
+        }
+
+        tenantId = TenantSession.TenantId!;
+        await CargarDispositivosAutorizadosAsync();
+        await CargarEmpleadosAsync();
+    }
+
+    private static string EscapeCsv(string? val)
+    {
+        string texto = val ?? "";
+        if (texto.Contains(',') || texto.Contains('"') || texto.Contains('\n') || texto.Contains('\r'))
+            return "\"" + texto.Replace("\"", "\"\"") + "\"";
+        return texto;
+    }
+
+    private async Task DescargarCsvBytesAsync(string contenidoCsv, string nombreArchivo)
+    {
+        byte[] bytes = new UTF8Encoding(encoderShouldEmitUTF8Identifier: true).GetBytes(contenidoCsv);
+        string base64 = Convert.ToBase64String(bytes);
+
+        const string jsScript = @"
+            (function(base64Data, fileName) {
+                const binaryStr = atob(base64Data);
+                const len = binaryStr.length;
+                const bytes = new Uint8Array(len);
+                for (let i = 0; i < len; i++) {
+                    bytes[i] = binaryStr.charCodeAt(i);
+                }
+                const blob = new Blob([bytes], { type: 'text/csv;charset=utf-8;' });
+                const url = URL.createObjectURL(blob);
+                const link = document.createElement('a');
+                link.href = url;
+                link.download = fileName;
+                document.body.appendChild(link);
+                link.click();
+                document.body.removeChild(link);
+                setTimeout(() => URL.revokeObjectURL(url), 1000);
+            })
+        ";
+
+        await JS.InvokeVoidAsync("eval", $"{jsScript}(\"{base64}\", \"{nombreArchivo}\");");
+    }
+
+    private static string[] MapearEmpleadoAFilaCsv(EmpleadoTenantModel e) =>
+        new[]
+        {
+            e.Numero, e.Nombre, e.Puesto, e.Sucursal, e.TipoJornada, e.Turno,
+            e.LunesME, e.LunesMS, e.LunesVE, e.LunesVS,
+            e.MartesME, e.MartesMS, e.MartesVE, e.MartesVS,
+            e.MiercolesME, e.MiercolesMS, e.MiercolesVE, e.MiercolesVS,
+            e.JuevesME, e.JuevesMS, e.JuevesVE, e.JuevesVS,
+            e.ViernesME, e.ViernesMS, e.ViernesVE, e.ViernesVS,
+            e.SabadoME, e.SabadoMS, e.SabadoVE, e.SabadoVS,
+            e.DomingoME, e.DomingoMS, e.DomingoVE, e.DomingoVS,
+            e.Asistencias, e.HorasTotales,
+            e.DiaLunes, e.DiaMartes, e.DiaMiercoles, e.DiaJueves, e.DiaViernes, e.DiaSabado, e.DiaDomingo
+        };
+
+    private async Task DescargarPlantillaCsvAsync()
+    {
+        descargandoPlantilla = true;
+        esError = false;
+        mensajeEstado = "";
+        StateHasChanged();
+
+        try
+        {
+            var ejemploCompleta = new[]
+            {
+                "101", "Juan Pérez López", "Cajero", "Matriz", "Completa", "MATUTINO",
+                "08:00", "13:00", "15:00", "18:00",
+                "08:00", "13:00", "15:00", "18:00",
+                "08:00", "13:00", "15:00", "18:00",
+                "08:00", "13:00", "15:00", "18:00",
+                "08:00", "13:00", "15:00", "18:00",
+                "09:00", "14:00", "", "",
+                "", "", "", "",
+                "6", "45",
+                "8", "8", "8", "8", "8", "5", "0"
+            };
+
+            var ejemploCorrida = new[]
+            {
+                "102", "Ana Torres García", "Auxiliar", "Sucursal Centro", "Corrida", "CORRIDO",
+                "09:00", "", "", "17:00",
+                "09:00", "", "", "17:00",
+                "09:00", "", "", "17:00",
+                "09:00", "", "", "17:00",
+                "09:00", "", "", "17:00",
+                "", "", "", "",
+                "", "", "", "",
+                "5", "40",
+                "8", "8", "8", "8", "8", "0", "0"
+            };
+
+            var sb = new StringBuilder();
+            sb.AppendLine(string.Join(",", HeadersCsvCompletos.Select(EscapeCsv)));
+            sb.AppendLine(string.Join(",", ejemploCompleta.Select(EscapeCsv)));
+            sb.AppendLine(string.Join(",", ejemploCorrida.Select(EscapeCsv)));
+
+            string sufijoTenant = string.IsNullOrWhiteSpace(tenantId) ? "empresa" : tenantId.Trim();
+            string nombreArchivo = $"plantilla_empleados_completa_{sufijoTenant}.csv";
+
+            await DescargarCsvBytesAsync(sb.ToString(), nombreArchivo);
+            esError = false;
+            mensajeEstado = $"Plantilla completa {nombreArchivo} descargada ({HeadersCsvCompletos.Length} columnas, 2 ejemplos llenos).";
+        }
+        catch (Exception ex)
+        {
+            esError = true;
+            mensajeEstado = $"Error al descargar plantilla CSV: {ex.Message}";
+        }
+        finally
+        {
+            descargandoPlantilla = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task DescargarRespaldoCsvAsync()
+    {
+        if (empleados.Count == 0)
+        {
+            esError = true;
+            mensajeEstado = "No hay empleados para respaldar.";
+            return;
+        }
+
+        descargandoRespaldo = true;
+        esError = false;
+        mensajeEstado = "";
+        StateHasChanged();
+
+        try
+        {
+            var sb = new StringBuilder();
+            sb.AppendLine(string.Join(",", HeadersCsvCompletos.Select(EscapeCsv)));
+
+            foreach (var emp in empleados.OrderBy(e => e.Numero, StringComparer.OrdinalIgnoreCase))
+            {
+                var fila = MapearEmpleadoAFilaCsv(emp);
+                sb.AppendLine(string.Join(",", fila.Select(EscapeCsv)));
+            }
+
+            string sufijoTenant = string.IsNullOrWhiteSpace(tenantId) ? "empresa" : tenantId.Trim();
+            string selloTiempo = DateTime.Now.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture);
+            string nombreArchivo = $"respaldo_empleados_{sufijoTenant}_{selloTiempo}.csv";
+
+            await DescargarCsvBytesAsync(sb.ToString(), nombreArchivo);
+            esError = false;
+            mensajeEstado = $"Respaldo {nombreArchivo} descargado ({empleados.Count} empleados, {HeadersCsvCompletos.Length} columnas).";
+        }
+        catch (Exception ex)
+        {
+            esError = true;
+            mensajeEstado = $"Error al descargar respaldo CSV: {ex.Message}";
+        }
+        finally
+        {
+            descargandoRespaldo = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task CargarDispositivosAutorizadosAsync()
+    {
+        var devs = await FirebaseService.ObtenerDispositivosDirectosAsync(tenantId);
+        dispositivosAutorizados = devs
+            .Where(kvp => kvp.Value != null && kvp.Value.Autorizado)
+            .Select(kvp =>
+            {
+                string alias = string.IsNullOrWhiteSpace(kvp.Value.Alias) ? kvp.Key : kvp.Value.Alias.Trim();
+                string modelo = string.IsNullOrWhiteSpace(kvp.Value.Modelo) ? "" : $" ({kvp.Value.Modelo.Trim()})";
+                return new DispositivoOpcion(kvp.Key, $"{alias}{modelo} — {kvp.Key}");
+            })
+            .OrderBy(d => d.Etiqueta, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        if (dispositivosAutorizados.All(d => d.DeviceId != dispositivoSeleccionadoId))
+        {
+            dispositivoSeleccionadoId = dispositivosAutorizados.FirstOrDefault()?.DeviceId ?? "";
+        }
+    }
+
+    private async Task CargarEmpleadosADispositivoAsync()
+    {
+        if (string.IsNullOrWhiteSpace(dispositivoSeleccionadoId))
+        {
+            esError = true;
+            mensajeEstado = "Selecciona un dispositivo autorizado.";
+            return;
+        }
+
+        var loteFiltrado = EmpleadosFiltrados;
+        if (loteFiltrado.Count == 0)
+        {
+            esError = true;
+            mensajeEstado = "No hay empleados en el filtro actual para enviar a la APP.";
+            return;
+        }
+
+        enviandoApp = true;
+        esError = false;
+        mensajeEstado = "";
+        StateHasChanged();
+
+        try
+        {
+            var res = await FirebaseService.EnviarCatalogoEmpleadosDispositivoAsync(
+                tenantId,
+                dispositivoSeleccionadoId,
+                loteFiltrado);
+
+            if (res.Exito)
+            {
+                var devLabel = dispositivosAutorizados.FirstOrDefault(d => d.DeviceId == dispositivoSeleccionadoId)?.Etiqueta ?? dispositivoSeleccionadoId;
+                esError = false;
+                mensajeEstado = $"Comando enviado a {devLabel}: {res.Enviados} empleados BASE listos para crear/actualizar empleados.csv en la APP.";
+            }
+            else
+            {
+                esError = true;
+                mensajeEstado = $"No se pudo cargar a la APP: {res.Error}";
+            }
+        }
+        finally
+        {
+            enviandoApp = false;
+            StateHasChanged();
+        }
+    }
+
+    private static bool EsJornadaCorrida(string? tipoJornada) =>
+        string.Equals(tipoJornada?.Trim(), "Corrida", StringComparison.OrdinalIgnoreCase);
+
+    private static string EstiloInputHorario(bool deshabilitado) =>
+        deshabilitado
+            ? "width: 100%; min-width: 0; box-sizing: border-box; padding: 6px 6px; border: 1px solid #E2E8F0; border-radius: 6px; font-size: 0.8rem; font-family: monospace; text-align: center; background: #F1F5F9; color: #94A3B8; cursor: not-allowed;"
+            : "width: 100%; min-width: 0; box-sizing: border-box; padding: 6px 6px; border: 1px solid #CBD5E1; border-radius: 6px; font-size: 0.8rem; font-family: monospace; text-align: center; background: #FFFFFF;";
+
+    private void OnTipoJornadaChanged(ChangeEventArgs e)
+    {
+        if (empleadoEditando == null) return;
+        empleadoEditando.TipoJornada = e.Value?.ToString() ?? "Completa";
+
+        if (EsJornadaCorrida(empleadoEditando.TipoJornada))
+        {
+            foreach (var dia in DiasEdicion)
+            {
+                dia.EscribirMS(empleadoEditando, "");
+                dia.EscribirVE(empleadoEditando, "");
+            }
+        }
+
+        RecalcularTotalesYAsistencias(empleadoEditando);
+    }
+
+    private void OnHorarioCambiado(DiaConfig dia, int campo, string valor)
+    {
+        if (empleadoEditando == null) return;
+        string limpio = valor.Trim();
+
+        switch (campo)
+        {
+            case 0: dia.EscribirME(empleadoEditando, limpio); break;
+            case 1: if (!EsJornadaCorrida(empleadoEditando.TipoJornada)) dia.EscribirMS(empleadoEditando, limpio); break;
+            case 2: if (!EsJornadaCorrida(empleadoEditando.TipoJornada)) dia.EscribirVE(empleadoEditando, limpio); break;
+            case 3: dia.EscribirVS(empleadoEditando, limpio); break;
+        }
+
+        RecalcularTotalesYAsistencias(empleadoEditando);
+    }
+
+    private static void RecalcularTotalesYAsistencias(EmpleadoTenantModel emp)
+    {
+        double sumaTotal = 0;
+        int asistencias = 0;
+
+        foreach (var dia in DiasEdicion)
+        {
+            double horasDia = RecalcularDia(emp, dia);
+            sumaTotal += horasDia;
+            if (horasDia > 0)
+            {
+                asistencias++;
+            }
+        }
+
+        emp.Asistencias = asistencias.ToString(CultureInfo.InvariantCulture);
+        emp.HorasTotales = FormatearHoras(sumaTotal);
+    }
+
+    private static double RecalcularDia(EmpleadoTenantModel emp, DiaConfig dia)
+    {
+        string me = dia.LeerME(emp);
+        string ms = dia.LeerMS(emp);
+        string ve = dia.LeerVE(emp);
+        string vs = dia.LeerVS(emp);
+
+        double horasDia = 0;
+
+        if (EsJornadaCorrida(emp.TipoJornada))
+        {
+            horasDia = CalcularDiferenciaHoras(me, vs);
+        }
+        else
+        {
+            double matutino = CalcularDiferenciaHoras(me, ms);
+            double vespertino = CalcularDiferenciaHoras(ve, vs);
+            horasDia = matutino + vespertino;
+        }
+
+        string texto = FormatearHoras(horasDia);
+        dia.EscribirTotalDia(emp, texto);
+        return horasDia;
+    }
+
+    private static double CalcularDiferenciaHoras(string? inicioTexto, string? finTexto)
+    {
+        if (!TryParseHora(inicioTexto, out double inicio) || !TryParseHora(finTexto, out double fin))
+            return 0;
+
+        double diff = fin - inicio;
+        if (diff < 0)
+            diff += 24.0;
+
+        return Math.Round(diff, 2);
+    }
+
+    private static bool TryParseHora(string? texto, out double horas)
+    {
+        horas = 0;
+        if (string.IsNullOrWhiteSpace(texto)) return false;
+
+        string limpio = texto.Trim();
+        string[] formatos = { "H:mm", "HH:mm", "H:mm:ss", "HH:mm:ss" };
+
+        if (TimeSpan.TryParseExact(limpio, formatos, CultureInfo.InvariantCulture, out var ts))
+        {
+            horas = ts.TotalHours;
+            return true;
+        }
+
+        if (TimeSpan.TryParse(limpio, CultureInfo.InvariantCulture, out ts))
+        {
+            horas = ts.TotalHours;
+            return true;
+        }
+
+        if (double.TryParse(limpio, NumberStyles.Any, CultureInfo.InvariantCulture, out var num))
+        {
+            horas = num;
+            return true;
+        }
+
+        return false;
+    }
+
+    private static string FormatearHoras(double valor)
+    {
+        double redondeado = Math.Round(valor, 2);
+        if (Math.Abs(redondeado % 1) < 0.001)
+            return ((int)Math.Round(redondeado)).ToString(CultureInfo.InvariantCulture);
+
+        return redondeado.ToString("0.##", CultureInfo.InvariantCulture);
+    }
+
+    private async Task CargarEmpleadosAsync()
+    {
+        cargando = true;
+        StateHasChanged();
+        try
+        {
+            await CargarDispositivosAutorizadosAsync();
+            empleados = await FirebaseService.ObtenerEmpleadosPorTenantAsync(tenantId);
+            sucursales = empleados.Select(e => e.Sucursal).Where(s => !string.IsNullOrWhiteSpace(s)).Distinct().OrderBy(s => s).ToList();
+        }
+        finally
+        {
+            cargando = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task OnCsvSeleccionado(InputFileChangeEventArgs e)
+    {
+        importando = true;
+        esError = false;
+        mensajeEstado = "";
+        StateHasChanged();
+
+        try
+        {
+            using var stream = e.File.OpenReadStream(maxAllowedSize: 5 * 1024 * 1024);
+            using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+            string contenido = await reader.ReadToEndAsync();
+
+            var parseados = ParsearCsvPorEncabezados(contenido);
+            if (parseados.Count == 0)
+            {
+                esError = true;
+                mensajeEstado = "El CSV no contiene filas válidas con encabezado 'Numero'.";
+                return;
+            }
+
+            var res = await FirebaseService.UpsertEmpleadosCsvAsync(tenantId, parseados);
+            if (res.Exito)
+            {
+                esError = false;
+                mensajeEstado = $"Importación completada: {res.Creados} creados, {res.Actualizados} actualizados (sin duplicados).";
+                await CargarEmpleadosAsync();
+            }
+            else
+            {
+                esError = true;
+                mensajeEstado = $"Error al importar: {res.Error}";
+            }
+        }
+        catch (Exception ex)
+        {
+            esError = true;
+            mensajeEstado = $"Error al leer CSV: {ex.Message}";
+        }
+        finally
+        {
+            importando = false;
+            StateHasChanged();
+        }
+    }
+
+    private static List<EmpleadoTenantModel> ParsearCsvPorEncabezados(string csv)
+    {
+        var lineas = csv.Split(new[] { "\r\n", "\n" }, StringSplitOptions.RemoveEmptyEntries);
+        if (lineas.Length < 2) return new();
+
+        char sep = lineas[0].Contains(';') && !lineas[0].Contains(',') ? ';' : ',';
+        var headers = SplitCsvLine(lineas[0], sep);
+
+        var idx = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        for (int i = 0; i < headers.Count; i++)
+        {
+            string key = NormalizarHeader(headers[i]);
+            if (!string.IsNullOrEmpty(key) && !idx.ContainsKey(key))
+                idx[key] = i;
+        }
+
+        if (!idx.ContainsKey("numero")) return new();
+
+        string Val(List<string> cols, string key) =>
+            idx.TryGetValue(key, out int i) && i < cols.Count ? cols[i].Trim() : "";
+
+        var deduplicado = new Dictionary<string, EmpleadoTenantModel>(StringComparer.OrdinalIgnoreCase);
+
+        for (int l = 1; l < lineas.Length; l++)
+        {
+            var cols = SplitCsvLine(lineas[l], sep);
+            string numero = Val(cols, "numero");
+            if (string.IsNullOrWhiteSpace(numero)) continue;
+
+            var emp = new EmpleadoTenantModel
+            {
+                Numero = numero,
+                Nombre = Val(cols, "nombre"),
+                Puesto = Val(cols, "puesto"),
+                Sucursal = Val(cols, "sucursal"),
+                TipoJornada = string.IsNullOrWhiteSpace(Val(cols, "tipojornada")) ? "Completa" : Val(cols, "tipojornada"),
+                Turno = Val(cols, "turno"),
+                LunesME = Val(cols, "lunes me"),
+                LunesMS = Val(cols, "lunes ms"),
+                LunesVE = Val(cols, "lunes ve"),
+                LunesVS = Val(cols, "lunes vs"),
+                MartesME = Val(cols, "martes me"),
+                MartesMS = Val(cols, "martes ms"),
+                MartesVE = Val(cols, "martes ve"),
+                MartesVS = Val(cols, "martes vs"),
+                MiercolesME = Val(cols, "miercoles me"),
+                MiercolesMS = Val(cols, "miercoles ms"),
+                MiercolesVE = Val(cols, "miercoles ve"),
+                MiercolesVS = Val(cols, "miercoles vs"),
+                JuevesME = Val(cols, "jueves me"),
+                JuevesMS = Val(cols, "jueves ms"),
+                JuevesVE = Val(cols, "jueves ve"),
+                JuevesVS = Val(cols, "jueves vs"),
+                ViernesME = Val(cols, "viernes me"),
+                ViernesMS = Val(cols, "viernes ms"),
+                ViernesVE = Val(cols, "viernes ve"),
+                ViernesVS = Val(cols, "viernes vs"),
+                SabadoME = Val(cols, "sabado me"),
+                SabadoMS = Val(cols, "sabado ms"),
+                SabadoVE = Val(cols, "sabado ve"),
+                SabadoVS = Val(cols, "sabado vs"),
+                DomingoME = Val(cols, "domingo me"),
+                DomingoMS = Val(cols, "domingo ms"),
+                DomingoVE = Val(cols, "domingo ve"),
+                DomingoVS = Val(cols, "domingo vs"),
+                Asistencias = Val(cols, "asistencias"),
+                HorasTotales = Val(cols, "horas_totales"),
+                DiaLunes = Val(cols, "lunes"),
+                DiaMartes = Val(cols, "martes"),
+                DiaMiercoles = Val(cols, "miercoles"),
+                DiaJueves = Val(cols, "jueves"),
+                DiaViernes = Val(cols, "viernes"),
+                DiaSabado = Val(cols, "sabado"),
+                DiaDomingo = Val(cols, "domingo"),
+                OrigenAlta = "csv"
+            };
+
+            deduplicado[numero] = emp;
+        }
+
+        return deduplicado.Values.ToList();
+    }
+
+    private static string NormalizarHeader(string h) =>
+        h.Trim().Trim('"')
+         .Replace("á", "a").Replace("é", "e").Replace("í", "i").Replace("ó", "o").Replace("ú", "u")
+         .Replace("Á", "A").Replace("É", "E").Replace("Í", "I").Replace("Ó", "O").Replace("Ú", "U")
+         .ToLowerInvariant();
+
+    private static List<string> SplitCsvLine(string line, char sep)
+    {
+        var result = new List<string>();
+        var sb = new StringBuilder();
+        bool inQuotes = false;
+
+        foreach (char c in line)
+        {
+            if (c == '"') { inQuotes = !inQuotes; continue; }
+            if (c == sep && !inQuotes) { result.Add(sb.ToString()); sb.Clear(); continue; }
+            sb.Append(c);
+        }
+        result.Add(sb.ToString());
+        return result;
+    }
+
+    private void AbrirAltaEmpleado()
+    {
+        errorModal = "";
+        esAltaNueva = true;
+        empleadoEditando = new EmpleadoTenantModel
+        {
+            TipoJornada = "Completa",
+            Sucursal = filtroSucursal,
+            OrigenAlta = "manual"
+        };
+        RecalcularTotalesYAsistencias(empleadoEditando);
+        mostrarModal = true;
+    }
+
+    private void AbrirEdicion(EmpleadoTenantModel emp)
+    {
+        errorModal = "";
+        esAltaNueva = false;
+        var json = Newtonsoft.Json.JsonConvert.SerializeObject(emp);
+        empleadoEditando = Newtonsoft.Json.JsonConvert.DeserializeObject<EmpleadoTenantModel>(json) ?? new EmpleadoTenantModel();
+        empleadoEditando.Numero = emp.Numero;
+        if (string.IsNullOrWhiteSpace(empleadoEditando.TipoJornada))
+            empleadoEditando.TipoJornada = "Completa";
+        RecalcularTotalesYAsistencias(empleadoEditando);
+        mostrarModal = true;
+    }
+
+    private void CerrarModal()
+    {
+        if (guardando) return;
+        mostrarModal = false;
+        esAltaNueva = false;
+        errorModal = "";
+        empleadoEditando = null;
+    }
+
+    private async Task GuardarEdicionAsync()
+    {
+        if (empleadoEditando == null) return;
+
+        string numeroLimpio = empleadoEditando.Numero?.Trim() ?? "";
+        string nombreLimpio = empleadoEditando.Nombre?.Trim() ?? "";
+
+        if (string.IsNullOrWhiteSpace(numeroLimpio))
+        {
+            errorModal = "El campo Número es obligatorio.";
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(nombreLimpio))
+        {
+            errorModal = "El campo Nombre es obligatorio.";
+            return;
+        }
+
+        if (esAltaNueva && empleados.Any(e => e.Numero.Trim().Equals(numeroLimpio, StringComparison.OrdinalIgnoreCase)))
+        {
+            errorModal = $"Ya existe un empleado con el número #{numeroLimpio}. Usa Editar para modificarlo.";
+            return;
+        }
+
+        empleadoEditando.Numero = numeroLimpio;
+        empleadoEditando.Nombre = nombreLimpio;
+        if (string.IsNullOrWhiteSpace(empleadoEditando.OrigenAlta))
+            empleadoEditando.OrigenAlta = esAltaNueva ? "manual" : "portal";
+
+        errorModal = "";
+        guardando = true;
+        StateHasChanged();
+
+        try
+        {
+            if (EsJornadaCorrida(empleadoEditando.TipoJornada))
+            {
+                foreach (var dia in DiasEdicion)
+                {
+                    dia.EscribirMS(empleadoEditando, "");
+                    dia.EscribirVE(empleadoEditando, "");
+                }
+            }
+
+            RecalcularTotalesYAsistencias(empleadoEditando);
+            bool ok = await FirebaseService.GuardarEmpleadoTenantAsync(tenantId, empleadoEditando);
+            if (ok)
+            {
+                bool eraAlta = esAltaNueva;
+                mostrarModal = false;
+                esAltaNueva = false;
+                empleadoEditando = null;
+                esError = false;
+                mensajeEstado = eraAlta
+                    ? $"Empleado #{numeroLimpio} creado en Firebase."
+                    : "Empleado, asistencias y horas totales actualizados en Firebase.";
+                await CargarEmpleadosAsync();
+            }
+            else
+            {
+                errorModal = "No se pudo guardar el empleado en Firebase.";
+            }
+        }
+        finally
+        {
+            guardando = false;
+            StateHasChanged();
+        }
+    }
+
+    private void SolicitarEliminarEmpleado(EmpleadoTenantModel emp)
+    {
+        empleadoAEliminar = emp;
+        mostrarModalEliminar = true;
+    }
+
+    private void CancelarEliminarEmpleado()
+    {
+        if (eliminando) return;
+        mostrarModalEliminar = false;
+        empleadoAEliminar = null;
+    }
+
+    private async Task ConfirmarEliminarEmpleadoAsync()
+    {
+        if (empleadoAEliminar == null) return;
+
+        eliminando = true;
+        StateHasChanged();
+
+        try
+        {
+            string numero = empleadoAEliminar.Numero.Trim();
+            string nombre = empleadoAEliminar.Nombre;
+            string? dispositivoDestino = string.IsNullOrWhiteSpace(dispositivoSeleccionadoId) ? null : dispositivoSeleccionadoId;
+
+            var res = await FirebaseService.EliminarEmpleadoTenantAsync(tenantId, numero, dispositivoDestino);
+
+            if (res.Exito)
+            {
+                mostrarModalEliminar = false;
+                empleadoAEliminar = null;
+                esError = false;
+                mensajeEstado = string.IsNullOrWhiteSpace(res.Error)
+                    ? (dispositivoDestino != null
+                        ? $"Empleado {nombre} (#{numero}) eliminado de Firebase y comando de baja enviado al dispositivo."
+                        : $"Empleado {nombre} (#{numero}) eliminado de Firebase (sin dispositivo seleccionado para comando).")
+                    : $"Empleado {nombre} (#{numero}) eliminado de Firebase. Aviso: {res.Error}";
+                await CargarEmpleadosAsync();
+            }
+            else
+            {
+                mostrarModalEliminar = false;
+                empleadoAEliminar = null;
+                esError = true;
+                mensajeEstado = $"No se pudo eliminar el empleado: {res.Error}";
+            }
+        }
+        finally
+        {
+            eliminando = false;
+            StateHasChanged();
+        }
+    }
+
+    private void SolicitarEliminarTodosEmpleados()
+    {
+        if (empleados.Count == 0 || eliminandoTodos) return;
+        textoConfirmacionEliminarTodos = "";
+        mostrarModalEliminarTodos = true;
+    }
+
+    private void CancelarEliminarTodosEmpleados()
+    {
+        if (eliminandoTodos) return;
+        mostrarModalEliminarTodos = false;
+        textoConfirmacionEliminarTodos = "";
+    }
+
+    private async Task ConfirmarEliminarTodosEmpleadosAsync()
+    {
+        if (!ConfirmacionEliminarTodosValida || eliminandoTodos || empleados.Count == 0) return;
+
+        eliminandoTodos = true;
+        StateHasChanged();
+
+        try
+        {
+            int totalEliminados = empleados.Count;
+            var numeros = empleados.Select(e => e.Numero).ToList();
+            string? dispositivoDestino = string.IsNullOrWhiteSpace(dispositivoSeleccionadoId) ? null : dispositivoSeleccionadoId;
+
+            var res = await FirebaseService.EliminarTodosEmpleadosTenantAsync(tenantId, dispositivoDestino, numeros);
+
+            if (res.Exito)
+            {
+                mostrarModalEliminarTodos = false;
+                textoConfirmacionEliminarTodos = "";
+                esError = false;
+                mensajeEstado = string.IsNullOrWhiteSpace(res.Error)
+                    ? (dispositivoDestino != null
+                        ? $"Se eliminaron {totalEliminados} empleado(s) de Firebase y se envió el comando de baja masiva al dispositivo."
+                        : $"Se eliminaron {totalEliminados} empleado(s) de Firebase (sin dispositivo seleccionado para comando).")
+                    : $"Se eliminaron {totalEliminados} empleado(s) de Firebase. Aviso: {res.Error}";
+                await CargarEmpleadosAsync();
+            }
+            else
+            {
+                esError = true;
+                mensajeEstado = $"No se pudieron eliminar todos los empleados: {res.Error}";
+            }
+        }
+        finally
+        {
+            eliminandoTodos = false;
+            StateHasChanged();
+        }
+    }
+}

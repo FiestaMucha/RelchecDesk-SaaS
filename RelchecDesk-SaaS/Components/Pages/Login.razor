@@ -1,0 +1,445 @@
+﻿@page "/login"
+@page "/"
+@using RelchecDesk_SaaS.Services
+@inject FirebaseService FirebaseService
+@inject TenantSessionService TenantSession
+@inject NavigationManager Navigation
+@rendermode InteractiveServer
+
+<PageTitle>Relchec SaaS - Acceso Corporativo</PageTitle>
+
+<div class="login-page-container">
+    <div class="login-card-wrapper">
+        <div class="custom-card">
+            <!-- HEADER CORPORATIVO 100% CENTRADO Y SEPARADO -->
+            <div class="login-header-box">
+                <div class="brand-icon-login">RC</div>
+                <div class="header-title-text">RELCHEC DESK</div>
+            </div>
+
+            <!-- CUERPO DEL LOGIN -->
+            <div class="card-body-custom">
+                <p class="login-subtitle">Ingresa tus credenciales corporativas autorizadas</p>
+
+                <div class="form-group-custom">
+                    <label class="form-label-custom">USUARIO / ALIAS EMPRESA</label>
+                    <div class="input-with-icon">
+                        <input type="text" class="form-control-custom ps-3" @bind="tenantInput" placeholder="Ej. brams o admin.master" />
+                    </div>
+                </div>
+
+                <div class="form-group-custom">
+                    <label class="form-label-custom">CONTRASEÑA / CÓDIGO</label>
+                    <div class="input-with-icon">
+                        <input type="password" class="form-control-custom ps-3" @bind="passwordInput" placeholder="••••••••" @onkeyup="HandleKeyUp" />
+                    </div>
+                </div>
+
+                @if (!string.IsNullOrEmpty(errorMessage))
+                {
+                    <div class="alert-custom-warning">
+                        @errorMessage
+                    </div>
+                }
+
+                <button class="btn-custom-primary" @onclick="RealizarLogin" disabled="@isAuthenticating">
+                    @if (isAuthenticating)
+                    {
+                        <span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>
+                        <span>Verificando acceso...</span>
+                    }
+                    else
+                    {
+                        <span>Ingresar al Sistema</span>
+                    }
+                </button>
+            </div>
+
+            <div class="login-footer">
+                <small>Control de Asistencias</small>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- MODAL FLOTANTE DE LICENCIA 100% CENTRADO Y ESTILIZADO -->
+@if (mostrarModalLicencia)
+{
+    <div class="modal-backdrop-custom">
+        <div class="modal-card-container">
+            <div class="modal-card-content text-center">
+                <!-- CABECERA CENTRADA -->
+                <div class="mb-3">
+                    <h4 class="fw-bold text-dark mb-1">@tituloModal</h4>
+                    <p class="text-muted small mb-0">Verificación de vigencia del sistema</p>
+                </div>
+
+                <!-- CUERPO / MENSAJE CON FONDO AMARILLO PASTEL O ROJO SEGÚN CORRESPONDA -->
+                <div class="modal-body-content py-2 mb-4">
+                    <div class="p-3 rounded-3 text-center @(esBloqueoTotal ? "alert-modal-danger" : "alert-modal-warning-pastel")" style="font-size: 0.9rem; font-weight: 600; line-height: 1.5;">
+                        @mensajeModalLicencia
+                    </div>
+                </div>
+
+                <!-- CONTENEDOR DEL BOTÓN 100% CENTRADO -->
+                <div class="d-flex justify-content-center w-100 pt-1">
+                    @if (esBloqueoTotal)
+                    {
+                        <button class="btn-saas-primary w-100 py-2.5 mx-auto" @onclick="CerrarModalLicencia">Entendido</button>
+                    }
+                    else
+                    {
+                        <button class="btn-saas-primary w-100 py-2.5 mx-auto" @onclick="AceptarAccesoConAviso">Aceptar y Entrar</button>
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+<style>
+    .login-page-container {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 100vw;
+        height: 100vh;
+        background-color: #1B2E33;
+        margin: 0;
+        position: fixed;
+        top: 0;
+        left: 0;
+        z-index: 9999;
+    }
+
+    .login-card-wrapper {
+        width: 100%;
+        max-width: 420px;
+        padding: 20px;
+    }
+
+    .custom-card {
+        background: #FFFFFF;
+        border-radius: 12px;
+        box-shadow: 0 10px 25px rgba(0,0,0,0.3);
+        border: 1px solid #E2E8F0;
+        overflow: hidden;
+    }
+
+    .login-header-box {
+        background: #1B2E33;
+        padding: 22px 20px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        text-align: center;
+    }
+
+    .brand-icon-login {
+        width: 48px;
+        height: 48px;
+        background-color: #A2D2BE;
+        color: #1B2E33;
+        font-weight: 700;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        border-radius: 10px;
+        font-size: 1.25rem;
+        margin-bottom: 10px;
+        box-shadow: 0 2px 4px rgba(0,0,0,0.2);
+    }
+
+    .header-title-text {
+        font-size: 1rem;
+        font-weight: 700;
+        color: #A2D2BE;
+        letter-spacing: 0.4px;
+        margin: 0;
+    }
+
+    .card-body-custom {
+        padding: 24px;
+    }
+
+    .login-subtitle {
+        text-align: center;
+        color: #64748B;
+        font-size: 0.83rem;
+        margin-top: 0;
+        margin-bottom: 20px;
+    }
+
+    .form-group-custom {
+        margin-bottom: 16px;
+    }
+
+    .form-label-custom {
+        display: block;
+        margin-bottom: 5px;
+        font-size: 0.72rem;
+        font-weight: 700;
+        color: #475569;
+        letter-spacing: 0.5px;
+    }
+
+    .form-control-custom {
+        width: 100%;
+        padding: 9px 12px;
+        border: 1px solid #CBD5E1;
+        border-radius: 6px;
+        font-size: 0.88rem;
+        outline: none;
+        box-sizing: border-box;
+        transition: border-color 0.2s;
+    }
+
+        .form-control-custom:focus {
+            border-color: #1B2E33;
+            box-shadow: 0 0 0 3px rgba(27, 46, 51, 0.15);
+        }
+
+    .btn-custom-primary {
+        width: 100%;
+        background-color: #1B2E33;
+        color: #A2D2BE;
+        border: none;
+        padding: 10px 12px;
+        border-radius: 6px;
+        font-weight: 600;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        transition: background 0.2s;
+        font-size: 0.9rem;
+        margin-top: 8px;
+    }
+
+        .btn-custom-primary:hover {
+            background-color: #243B42;
+            color: #FFFFFF;
+        }
+
+    .alert-custom-warning {
+        background: #FEF3C7;
+        color: #92400E;
+        padding: 10px 14px;
+        border-radius: 6px;
+        border: 1px solid #FDE68A;
+        font-size: 0.82rem;
+        margin-bottom: 16px;
+    }
+
+    .login-footer {
+        text-align: center;
+        padding: 14px;
+        background-color: #F8FAFC;
+        border-top: 1px solid #E2E8F0;
+        color: #64748B;
+        font-size: 0.72rem;
+    }
+
+    /* ESTILOS DE MODAL UX MODERNO Y CENTRADO */
+    .modal-backdrop-custom {
+        position: fixed;
+        top: 0;
+        left: 0;
+        width: 100vw;
+        height: 100vh;
+        background-color: rgba(30, 41, 59, 0.75);
+        backdrop-filter: blur(6px);
+        z-index: 99999;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+    }
+
+    .modal-card-container {
+        width: 100%;
+        max-width: 420px;
+        padding: 15px;
+    }
+
+    .modal-card-content {
+        background-color: #FFFFFF;
+        border-radius: 20px;
+        padding: 32px 28px 28px 28px;
+        box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.15);
+        border: 1px solid #F1F5F9;
+        text-align: center;
+    }
+
+    /* FONDO AMARILLO PASTEL DESTACADO PARA AVISOS */
+    .alert-modal-warning-pastel {
+        background-color: #FEF9C3 !important;
+        color: #854D0E !important;
+        border: 1px solid #FEF08A !important;
+    }
+
+    /* FONDO ROJO PASTEL PARA BLOQUEOS */
+    .alert-modal-danger {
+        background-color: #FEE2E2 !important;
+        color: #991B1B !important;
+        border: 1px solid #FCA5A5 !important;
+    }
+
+    .btn-saas-primary {
+        background-color: #1B2E33;
+        color: #A2D2BE;
+        border: none;
+        padding: 11px 24px;
+        border-radius: 50px;
+        font-weight: 700;
+        font-size: 0.9rem;
+        box-shadow: 0 4px 12px rgba(27, 46, 51, 0.2);
+        transition: all 0.2s ease;
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        margin-left: auto;
+        margin-right: auto;
+    }
+
+        .btn-saas-primary:hover {
+            background-color: #243B42;
+            color: #FFFFFF;
+            transform: translateY(-1px);
+        }
+</style>
+
+@code {
+    private string tenantInput = "";
+    private string passwordInput = "";
+    private string errorMessage = "";
+    private bool isAuthenticating = false;
+
+    // ESTADOS PARA EL MODAL DE LICENCIA
+    private bool mostrarModalLicencia = false;
+    private bool esBloqueoTotal = false;
+    private string tituloModal = "";
+    private string mensajeModalLicencia = "";
+    private string tenantPendiente = "";
+
+    private async Task RealizarLogin()
+    {
+        errorMessage = "";
+
+        if (string.IsNullOrWhiteSpace(tenantInput) || string.IsNullOrWhiteSpace(passwordInput))
+        {
+            errorMessage = "Por favor, ingresa el usuario y la contraseña.";
+            return;
+        }
+
+        isAuthenticating = true;
+        StateHasChanged();
+
+        try
+        {
+            string usuarioIngresado = tenantInput.Trim();
+            string passwordIngresada = passwordInput.Trim();
+
+            // 1. Verificar si es Superadmin primero
+            bool esSuperAdmin = await FirebaseService.ValidarCredencialesSuperAdminAsync(usuarioIngresado, passwordIngresada);
+            if (esSuperAdmin)
+            {
+                TenantSession.IniciarSesion("MASTER", "Superadministrador", esSuperAdmin: true);
+                Navigation.NavigateTo("/superadmin");
+                return;
+            }
+
+            // 2. Validar credenciales y obtener datos profundos de empresa (activa y fechaFinLicencia)
+            var resultadoEmpresa = await FirebaseService.ValidarYObtenerDatosEmpresaAsync(usuarioIngresado, passwordIngresada);
+
+            if (!resultadoEmpresa.CredencialesValidas)
+            {
+                errorMessage = "Credenciales incorrectas o empresa no registrada en el sistema.";
+                isAuthenticating = false;
+                StateHasChanged();
+                return;
+            }
+
+            tenantPendiente = usuarioIngresado.Trim().ToLower();
+
+            // 3. VALIDACIÓN DE ESTADO ACTIVO Y VIGENCIA DE LICENCIA
+            if (!resultadoEmpresa.Activa)
+            {
+                esBloqueoTotal = true;
+                tituloModal = "Acceso Denegado";
+                mensajeModalLicencia = "La empresa se encuentra inactiva en el sistema. Contacte a su administrador: brams.apps.android@gmail.com";
+                mostrarModalLicencia = true;
+                isAuthenticating = false;
+                StateHasChanged();
+                return;
+            }
+
+            if (DateTime.TryParse(resultadoEmpresa.FechaFinLicencia, out DateTime fechaFin))
+            {
+                int diasRestantes = (fechaFin.Date - DateTime.Now.Date).Days;
+
+                if (diasRestantes < 0)
+                {
+                    esBloqueoTotal = true;
+                    tituloModal = "Licencia Vencida";
+                    mensajeModalLicencia = $"Su licencia venció el {resultadoEmpresa.FechaFinLicencia}. Contacte a su administrador: brams.apps.android@gmail.com";
+                    mostrarModalLicencia = true;
+                    isAuthenticating = false;
+                    StateHasChanged();
+                    return;
+                }
+                else if (diasRestantes <= 5)
+                {
+                    esBloqueoTotal = false;
+                    tituloModal = "Aviso de Vencimiento";
+                    mensajeModalLicencia = $"Atención: Su licencia está próxima a vencer. Faltan {diasRestantes} día(s) (Vence: {resultadoEmpresa.FechaFinLicencia}).";
+                    mostrarModalLicencia = true;
+                    isAuthenticating = false;
+                    StateHasChanged();
+                    return;
+                }
+            }
+
+            // 4. Si todo está en orden, iniciar sesión directa
+            CompletarAccesoEmpresa(tenantPendiente);
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Error al conectar con el servidor: {ex.Message}";
+            isAuthenticating = false;
+            StateHasChanged();
+        }
+    }
+
+    private void CompletarAccesoEmpresa(string tenantKey)
+    {
+        TenantSession.IniciarSesion(tenantKey, tenantKey, esSuperAdmin: false);
+        Navigation.NavigateTo("/asistencias");
+    }
+
+    private void AceptarAccesoConAviso()
+    {
+        mostrarModalLicencia = false;
+        if (!string.IsNullOrEmpty(tenantPendiente))
+        {
+            CompletarAccesoEmpresa(tenantPendiente);
+        }
+    }
+
+    private void CerrarModalLicencia()
+    {
+        mostrarModalLicencia = false;
+        tenantPendiente = "";
+        isAuthenticating = false;
+    }
+
+    private async Task HandleKeyUp(Microsoft.AspNetCore.Components.Web.KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter")
+        {
+            await RealizarLogin();
+        }
+    }
+}
