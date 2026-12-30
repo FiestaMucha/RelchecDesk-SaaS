@@ -59,8 +59,10 @@ namespace RelchecDesk_SaaS.Services
     {
         private readonly HttpClient _httpClient;
         private readonly string _firebaseBaseUrl = "https://relchec-default-rtdb.firebaseio.com";
-        private readonly string _serviceAccountPath = Path.Combine(AppContext.BaseDirectory, "Services", "service-account.json");
-
+        //private readonly string _serviceAccountPath = Path.Combine(AppContext.BaseDirectory, "Services", "service-account.json"); para lleer de render
+        private readonly string _serviceAccountPath = File.Exists("/etc/secrets/service-account.json")
+    ? "/etc/secrets/service-account.json"
+    : Path.Combine(AppContext.BaseDirectory, "Services", "service-account.json");
         // Configuración de Supabase
         private readonly string _supabaseProjectId = "sjlaekoixmuiagrxtodv";
         private readonly string _supabaseBucket = "RelChec";
