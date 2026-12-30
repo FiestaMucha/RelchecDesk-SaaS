@@ -1,8 +1,8 @@
-FROM https://microsoft.com AS base
+FROM  + mcr + about:sanitized AS base
 WORKDIR /app
 EXPOSE 8080
 
-FROM https://microsoft.com AS build
+FROM  + mcr + about:sanitized AS build
 ARG BUILD_CONFIGURATION=Release
 WORKDIR /src
 COPY ["RelchecDesk-SaaS/RelchecDesk-SaaS.csproj", "RelchecDesk-SaaS/"]
